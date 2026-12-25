@@ -1,0 +1,6 @@
+{
+  "name": "Compressor Lossless",
+  "description": "Ferramenta de compressão sem perda no navegador para JSON repetitivo e texto, com dicionário de referências, comparação com gzip e verificação SHA-256.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
