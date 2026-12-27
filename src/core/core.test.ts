@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'vitest';
 import {
   CODEC_LIMITS,
   CodecSecurityError,
@@ -6,6 +6,7 @@ import {
   compressGzip,
   comprimir,
   decodeLossless,
+  decompressGzip,
   descomprimir,
   encodeLossless,
   measureUtf8Bytes,
@@ -88,7 +89,7 @@ describe('Núcleo puro (src/core): API pública comprimir / descomprimir / verif
 
     const ver = await verificar(rBin.bytes);
     expect(ver.valido).toBe(true);
-    expect(ver.roundTripOk).toBe(true);
+    expect(ver.estruturaValida).toBe(true);
     expect(ver.formato).toBe('CLD1');
     expect(ver.sha256).toBe(rBin.sha256);
   });
@@ -269,7 +270,7 @@ describe('Detecção de corrupção e função verificar(bytes)', () => {
   test('rejeita magic inválido sem lançar exceção', async () => {
     const ver = await verificar(encoder.encode('nao sou um arquivo cld1'));
     expect(ver.valido).toBe(false);
-    expect(ver.roundTripOk).toBe(false);
+    expect(ver.estruturaValida).toBe(false);
     expect(ver.formato).toBe('desconhecido');
     expect(ver.codigoErro).toBe('INVALID_MAGIC');
   });
@@ -341,7 +342,7 @@ describe('Detecção de corrupção e função verificar(bytes)', () => {
       const sliced = compressed.slice(0, len);
       const ver = await verificar(sliced);
       expect(ver.valido).toBe(false);
-      expect(ver.roundTripOk).toBe(false);
+      expect(ver.estruturaValida).toBe(false);
     }
   });
 });
@@ -548,6 +549,25 @@ describe('Contenção de stream gzip, medição UTF-8 e sanitização de downloa
     }
     expect(caught).toBeInstanceOf(CodecSecurityError);
     expect((caught as CodecSecurityError).code).toBe('STREAM_LIMIT_EXCEEDED');
+  });
+
+  test('decompressGzip rejeita entrada acima de maxBytes antes de alocar', async () => {
+    const bigInput = new Uint8Array(2048);
+    await expectAsyncSecurityError(
+      () => decompressGzip(bigInput, 1024),
+      'STREAM_LIMIT_EXCEEDED'
+    );
+  });
+
+  test('decompressGzip cancela stream acima de maxBytes sem unhandled rejection', async () => {
+    if (!supportsGzipStream()) return;
+    const zeros = new Uint8Array(128 * 1024);
+    const compressed = await compressGzip(zeros);
+    expect(compressed.bytes.byteLength).toBeLessThan(1024);
+    await expectAsyncSecurityError(
+      () => decompressGzip(compressed.bytes, 1024),
+      'STREAM_LIMIT_EXCEEDED'
+    );
   });
 
   test('sanitizeFilename remove caracteres de controle, traversal e separadores', () => {

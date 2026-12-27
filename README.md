@@ -33,17 +33,20 @@ A interface atual em `src/App.tsx` funciona como **aplicação de demonstração
 ## Estrutura de pastas (atual e prevista)
 
 ```text
+├── LICENSE                           # Licença MIT
+├── ci.yml                            # Workflow CI (Node 22) para mover a .github/workflows/ci.yml
 ├── index.html                        # Metadados e título (sem fontes/URLs externas)
-├── package.json                      # Dependências e scripts Vite / TypeScript
+├── package.json                      # Dependências e scripts Vite / TypeScript / Vitest
+├── package-lock.json                 # Lockfile oficial (npm)
 ├── vite.config.ts                    # Configuração do Vite e Tailwind CSS v4
 └── src/
     ├── core/                         # [FASE 0 - IMPLEMENTADO] Núcleo puro (zero React/DOM)
     │   ├── index.ts                  # API pública: comprimir, descomprimir, verificar e re-exports
     │   ├── types.ts                  # Tipos públicos em português
     │   ├── cld1.ts                   # Codec CLD1 endurecido (CODEC_LIMITS, CodecSecurityError)
-    │   ├── gzip.ts                   # CompressionStream/DecompressionStream com teto em stream
+    │   ├── gzip.ts                   # CompressionStream/DecompressionStream com teto em entrada e saída
     │   ├── hash.ts                   # sha256Hex, bytesEqual e measureUtf8Bytes
-    │   └── core.test.ts              # Suíte de testes do núcleo e segurança (bun test)
+    │   └── core.test.ts              # Suíte de testes do núcleo e segurança (npm test / Vitest)
     ├── widget/                       # [FASE 1 - PLANEJADO] <CompressorWidget /> React
     ├── embed/                        # [FASE 2 - PLANEJADO] Loader HTML + Shadow DOM
     ├── lib/                          # [FASE 3 - PLANEJADO] Entry points ESM/UMD para npm
@@ -101,9 +104,9 @@ const restaurado = await descomprimir(resultado.bytes);
 
 | Função | Entrada | Retorno | Comportamento |
 | --- | --- | --- | --- |
-| `comprimir(dado, opcoes?)` | `string \| Uint8Array`, `{ compararGzip?: boolean }` | `Promise<ResultadoCompressao>` | Valida o limite UTF-8 real antes de codificar (`CODEC_LIMITS.MAX_DECODED_BYTES`), codifica em `CLD1`, executa round-trip imediato e compara `sha256` + `bytesEqual`. Se `compararGzip: true`, mede também `gzip` nativo quando suportado pelo ambiente. |
+| `comprimir(dado, opcoes?)` | `string \| Uint8Array`, `{ compararGzip?: boolean }` | `Promise<ResultadoCompressao>` | Valida o limite UTF-8 real antes de codificar (`CODEC_LIMITS.MAX_DECODED_BYTES`), codifica em `CLD1`, executa round-trip imediato e compara `sha256` + `bytesEqual`. Lança `CodecSecurityError('ROUND_TRIP_MISMATCH')` se a verificação falhar (nunca devolve resultado não verificado). Se `compararGzip: true`, mede também `gzip` nativo quando suportado pelo ambiente. |
 | `descomprimir(bytes)` | `Uint8Array` | `Promise<ResultadoDescompressao>` | Decodifica sob `CODEC_LIMITS`, calcula `sha256` e tenta decodificação UTF-8 estrita (`texto: null` se os bytes não forem UTF-8 válido). Lança `CodecSecurityError` se inválido. |
-| `verificar(bytes)` | `Uint8Array` | `Promise<ResultadoVerificacao>` | Nunca lança exceção para entradas malformadas: retorna `valido`, `formato` (`'CLD1' \| 'desconhecido'`), `codigoErro`/`erro` e `sha256` quando estruturalmente decodificável. |
+| `verificar(bytes)` | `Uint8Array` | `Promise<ResultadoVerificacao>` | Nunca lança exceção para entradas malformadas: retorna `valido`, `estruturaValida` (decodificável sem erros estruturais — não substitui comparação com hash original), `formato` (`'CLD1' \| 'desconhecido'`), `codigoErro`/`erro` e `sha256` quando estruturalmente decodificável. |
 
 > Em entradas vazias (`0` bytes), `taxa` e `economiaPercentual` retornam `0` (evitando divisão por zero).
 
@@ -149,28 +152,32 @@ Fidelidade garantida no modo JSON/texto: preservação exata de espaços em bran
 
 ### Pré-requisitos
 
-- Node.js 20+ (ou compatível com Vite 8)
-- Bun (para rodar `bun test`)
+- Node.js 22+ e npm
 
-### Instalação e desenvolvimento
+### Instalação, testes e build
 
 ```bash
 npm install
-npm run dev
+npm test
+npm run build
 ```
 
-A aplicação de demonstração ficará disponível em `http://localhost:3000`.
+Para subir o servidor de desenvolvimento local (disponível em `http://localhost:3000`):
+
+```bash
+npm run dev
+```
 
 ### Scripts disponíveis
 
 | Comando | Descrição |
 | --- | --- |
 | `npm run dev` | Inicia o servidor de desenvolvimento Vite na porta `3000` |
+| `npm test` | Executa a suíte de testes do núcleo e segurança via Vitest (`src/core/core.test.ts`) |
+| `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` (incluindo os testes) |
 | `npm run build` | Gera a build de produção em `dist/` |
 | `npm run preview` | Serve localmente a build de produção |
-| `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` |
 | `npm run clean` | Remove o diretório de build (`dist`) |
-| `bun test` | Executa a suíte de testes do núcleo e segurança em `src/core/core.test.ts` |
 
 ---
 
@@ -179,8 +186,8 @@ A aplicação de demonstração ficará disponível em `http://localhost:3000`.
 - **Sem egress externo:** nenhum link externo em `index.html`; sem chamadas de rede com dados do usuário.
 - **Contenção contra OOM e *decompression bombs*:** `decodeLossless` valida estritamente `CODEC_LIMITS` (`MAX_DECODED_BYTES = 64 MiB`, `MAX_DICT_ENTRIES = 65.536`, `MAX_TOKEN_BYTES = 1 MiB`, `MAX_TOTAL_TOKENS = 2.000.000`, `MAX_SEQ_LEN = 65.536`, `MAX_VARINT_BYTES = 5`, `MAX_SEQ_WINDOW = 4.096`), varint canônico, `modeByte` estrito, `totalOutputBytes === expectedLength` e ausência de bytes excedentes (`reader.remaining === 0`).
 - **Medição UTF-8 exata sem alocação desnecessária:** `measureUtf8Bytes` calcula bytes UTF-8 reais (com paridade de substitutos isolados com `TextEncoder`) e rejeita entradas acima do teto antes de alocar buffers.
-- **Uploads e streams:** `src/App.tsx` rejeita arquivos acima de `MAX_UPLOAD_BYTES = 32 MiB` antes de `file.arrayBuffer()`, e `readAllStreamBytes` cancela streams gzip caso excedam `maxBytes`.
-- **Downloads locais:** `sanitizeFilename()` limpa nomes de arquivo e `URL.createObjectURL` é revogado após o download e em `pagehide`.
+- **Uploads e streams:** `src/App.tsx` rejeita arquivos acima de `MAX_UPLOAD_BYTES = 32 MiB` antes de `file.arrayBuffer()`; `compressGzip` e `decompressGzip` validam teto na entrada e `readAllStreamBytes` cancela streams acima de `maxBytes` tratando a rejeição da escrita sem *unhandled rejection*.
+- **Downloads locais:** `sanitizeFilename()` limpa nomes de arquivo, arquivos em modo `raw` são baixados com extensão `.bin` (`application/octet-stream`, nunca `.txt`) e `URL.createObjectURL` é revogado após o download e em `pagehide`.
 
 ### CSP recomendada para host estático (cabeçalho HTTP)
 

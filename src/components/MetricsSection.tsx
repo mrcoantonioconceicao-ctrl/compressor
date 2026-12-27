@@ -22,10 +22,18 @@ function getBaseFilename(name: string): string {
   return name.slice(0, dot);
 }
 
-function getExtension(name: string, isJsonMode: boolean): string {
+function getExtension(name: string, mode: 'json' | 'text' | 'raw'): string {
+  if (mode === 'raw') {
+    const dot = name.lastIndexOf('.');
+    if (dot > 0) {
+      const ext = name.slice(dot).toLowerCase();
+      if (ext !== '.txt' && ext !== '.json') return name.slice(dot);
+    }
+    return '.bin';
+  }
   const dot = name.lastIndexOf('.');
   if (dot > 0) return name.slice(dot);
-  return isJsonMode ? '.json' : '.txt';
+  return mode === 'json' ? '.json' : '.txt';
 }
 
 export function MetricsSection({ result }: MetricsSectionProps) {
@@ -54,7 +62,7 @@ export function MetricsSection({ result }: MetricsSectionProps) {
 
   const customTotalMs = encodeStats.timeMs + decodeTimeMs;
   const baseName = getBaseFilename(sourceName || 'dados');
-  const originalExt = getExtension(sourceName || 'dados', encodeStats.mode === 'json');
+  const originalExt = getExtension(sourceName || 'dados', encodeStats.mode);
 
   const handleCopyHash = async (which: 'orig' | 'rest', value: string) => {
     try {
@@ -98,7 +106,9 @@ export function MetricsSection({ result }: MetricsSectionProps) {
                 `${baseName}-restaurado${originalExt}`,
                 encodeStats.mode === 'json'
                   ? 'application/json;charset=utf-8'
-                  : 'text/plain;charset=utf-8'
+                  : encodeStats.mode === 'raw'
+                    ? 'application/octet-stream'
+                    : 'text/plain;charset=utf-8'
               )
             }
             className="inline-flex items-center gap-2 rounded-md border border-[#D0D5DD] bg-white px-3.5 py-2 text-sm font-medium text-[#344054] transition-colors hover:bg-[#F9FAFB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] whitespace-nowrap shrink-0"

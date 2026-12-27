@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Download,
   FileArchive,
   FileText,
@@ -41,6 +42,7 @@ export default function App() {
   const [isDragging, setIsDragging] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [result, setResult] = useState<CompressionRunResult | null>(null);
   const [standaloneDecompress, setStandaloneDecompress] =
     useState<StandaloneDecompressResult | null>(null);
@@ -169,6 +171,7 @@ export default function App() {
     setInputText(nextText);
     setRawUploadedBytes(null);
     setErrorMessage(null);
+    setWarningMessage(null);
     if (sourceName !== 'texto-colado.txt') {
       setSourceName('texto-colado.txt');
     }
@@ -176,6 +179,7 @@ export default function App() {
 
   const handleLoadFile = async (file: File) => {
     setErrorMessage(null);
+    setWarningMessage(null);
     setStandaloneDecompress(null);
 
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -212,7 +216,7 @@ export default function App() {
       try {
         decodedText = textDecoderStrict.decode(bytes);
       } catch {
-        setErrorMessage(
+        setWarningMessage(
           'O arquivo selecionado não é UTF-8 válido. Ele será mantido intacto em modo bruto para preservar cada bit.'
         );
         decodedText = '';
@@ -231,6 +235,7 @@ export default function App() {
 
   const handleDecompressUpload = async (file: File) => {
     setErrorMessage(null);
+    setWarningMessage(null);
 
     if (file.size > MAX_UPLOAD_BYTES) {
       setErrorMessage(
@@ -271,6 +276,7 @@ export default function App() {
     setResult(null);
     setStandaloneDecompress(null);
     setErrorMessage(null);
+    setWarningMessage(null);
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -454,6 +460,13 @@ export default function App() {
             </button>
           </div>
 
+          {warningMessage && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm text-[#92400E]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+              <span>{warningMessage}</span>
+            </div>
+          )}
+
           {errorMessage && (
             <div className="flex items-start gap-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B]">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
@@ -499,13 +512,22 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     const base = standaloneDecompress.fileName.replace(/\.cljson$/i, '');
-                    const ext = standaloneDecompress.mode === 'json' ? '.json' : '.txt';
+                    const ext =
+                      standaloneDecompress.mode === 'json'
+                        ? '.json'
+                        : standaloneDecompress.mode === 'raw'
+                          ? '.bin'
+                          : '.txt';
+                    const mimeType =
+                      standaloneDecompress.mode === 'json'
+                        ? 'application/json;charset=utf-8'
+                        : standaloneDecompress.mode === 'raw'
+                          ? 'application/octet-stream'
+                          : 'text/plain;charset=utf-8';
                     downloadBytes(
                       standaloneDecompress.restoredBytes,
                       `${base}-restaurado${ext}`,
-                      standaloneDecompress.mode === 'json'
-                        ? 'application/json;charset=utf-8'
-                        : 'text/plain;charset=utf-8'
+                      mimeType
                     );
                   }}
                   className="inline-flex items-center gap-2 rounded-md bg-[#1D4ED8] px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E40AF] whitespace-nowrap shrink-0"

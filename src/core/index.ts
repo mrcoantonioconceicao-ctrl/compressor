@@ -70,6 +70,12 @@ export async function comprimir(
     sha256Hex(decoded.bytes),
   ]);
   const roundTripOk = shaOriginal === shaRestaurado && bytesEqual(inputBytes, decoded.bytes);
+  if (!roundTripOk) {
+    throw new CodecSecurityError(
+      'ROUND_TRIP_MISMATCH',
+      'Falha na verificação round-trip bit a bit após compressão: os bytes restaurados divergiram da entrada original.'
+    );
+  }
 
   let gzip: ResultadoGzip | undefined;
   if (opcoes.compararGzip) {
@@ -83,17 +89,25 @@ export async function comprimir(
         const gzEnc = await compressGzip(inputBytes);
         const gzDec = await decompressGzip(gzEnc.bytes);
         const gzHash = await sha256Hex(gzDec.bytes);
-        gzip = {
-          suportado: true,
-          bytes: gzEnc.bytes,
-          tamanhoComprimido: gzEnc.bytes.byteLength,
-          taxa: calcTaxa(inputBytes.byteLength, gzEnc.bytes.byteLength),
-          economiaPercentual: calcEconomia(inputBytes.byteLength, gzEnc.bytes.byteLength),
-          tempoCompressaoMs: gzEnc.timeMs,
-          tempoDescompressaoMs: gzDec.timeMs,
-          sha256Restaurado: gzHash,
-          roundTripOk: gzHash === shaOriginal && bytesEqual(inputBytes, gzDec.bytes),
-        };
+        const gzRoundTripOk = gzHash === shaOriginal && bytesEqual(inputBytes, gzDec.bytes);
+        if (!gzRoundTripOk) {
+          gzip = {
+            suportado: false,
+            erro: 'Falha na verificação round-trip bit a bit do gzip.',
+          };
+        } else {
+          gzip = {
+            suportado: true,
+            bytes: gzEnc.bytes,
+            tamanhoComprimido: gzEnc.bytes.byteLength,
+            taxa: calcTaxa(inputBytes.byteLength, gzEnc.bytes.byteLength),
+            economiaPercentual: calcEconomia(inputBytes.byteLength, gzEnc.bytes.byteLength),
+            tempoCompressaoMs: gzEnc.timeMs,
+            tempoDescompressaoMs: gzDec.timeMs,
+            sha256Restaurado: gzHash,
+            roundTripOk: true,
+          };
+        }
       } catch (err) {
         gzip = {
           suportado: false,
@@ -166,7 +180,7 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
   if (!ehCld1) {
     return {
       valido: false,
-      roundTripOk: false,
+      estruturaValida: false,
       formato: 'desconhecido',
       tamanhoComprimido: bytes.byteLength,
       tempoVerificacaoMs: performance.now() - start,
@@ -180,7 +194,7 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
     const sha256 = await sha256Hex(decoded.bytes);
     return {
       valido: true,
-      roundTripOk: true,
+      estruturaValida: true,
       formato: 'CLD1',
       modo: decoded.mode,
       tamanhoComprimido: bytes.byteLength,
@@ -191,7 +205,7 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
   } catch (err) {
     return {
       valido: false,
-      roundTripOk: false,
+      estruturaValida: false,
       formato: 'CLD1',
       tamanhoComprimido: bytes.byteLength,
       tempoVerificacaoMs: performance.now() - start,

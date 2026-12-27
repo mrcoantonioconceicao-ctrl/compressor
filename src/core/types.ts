@@ -80,10 +80,16 @@ export interface ResultadoDescompressao {
 /**
  * Resultado retornado por `verificar(bytes)`.
  * Não lança exceção em dados corrompidos ou inválidos: relata o erro de forma estruturada.
+ *
+ * Atenção: como o formato CLD1 v1 não embute checksum interno, `estruturaValida: true`
+ * indica apenas que o contêiner é estruturalmente decodificável sob `CODEC_LIMITS` sem
+ * bytes excedentes — não prova igualdade contra um original desconhecido. Para provar
+ * integridade bit a bit, compare o campo `sha256` com o hash original salvo.
  */
 export interface ResultadoVerificacao {
   valido: boolean;
-  roundTripOk: boolean;
+  /** `true` somente quando o arquivo CLD1 foi decodificado integralmente sem erros estruturais. */
+  estruturaValida: boolean;
   formato: 'CLD1' | 'desconhecido';
   modo?: CodecMode;
   tamanhoComprimido: number;

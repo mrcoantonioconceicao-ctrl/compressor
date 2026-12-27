@@ -28,7 +28,11 @@ export async function readAllStreamBytes(
       if (done) break;
       if (value) {
         if (total + value.byteLength > maxBytes) {
-          await reader.cancel('Limite máximo de bytes excedido.');
+          try {
+            await reader.cancel('Limite máximo de bytes excedido.');
+          } catch {
+            // Stream já encerrado ou abortado
+          }
           throw new CodecSecurityError(
             'STREAM_LIMIT_EXCEEDED',
             `Saída do stream gzip excedeu o limite máximo permitido (${maxBytes} bytes).`
@@ -55,6 +59,50 @@ export interface StreamTimingResult {
   timeMs: number;
 }
 
+async function pipeThroughTransform(
+  inputBytes: Uint8Array,
+  transform: CompressionStream | DecompressionStream,
+  maxBytes: number
+): Promise<Uint8Array> {
+  const copy = new Uint8Array(inputBytes.byteLength);
+  copy.set(inputBytes);
+  const writer = transform.writable.getWriter();
+
+  // Captura imediatamente qualquer rejeição da escrita/fechamento para evitar
+  // unhandled rejection quando o lado legível é cancelado (ex.: limite excedido).
+  let writeError: unknown = null;
+  let hasWriteError = false;
+  const writePromise = writer
+    .write(copy)
+    .then(() => writer.close())
+    .catch((err: unknown) => {
+      writeError = err;
+      hasWriteError = true;
+    })
+    .finally(() => {
+      writer.releaseLock();
+    });
+
+  let output: Uint8Array;
+  try {
+    output = await readAllStreamBytes(transform.readable, maxBytes);
+  } catch (readErr) {
+    try {
+      await writer.abort(readErr);
+    } catch {
+      // Lock já liberado ou stream já abortado/fechado
+    }
+    await writePromise;
+    throw readErr;
+  }
+
+  await writePromise;
+  if (hasWriteError) {
+    throw writeError;
+  }
+  return output;
+}
+
 export async function compressGzip(
   inputBytes: Uint8Array,
   maxBytes: number = CODEC_LIMITS.MAX_DECODED_BYTES
@@ -66,13 +114,11 @@ export async function compressGzip(
     );
   }
   const start = performance.now();
-  const copy = new Uint8Array(inputBytes.byteLength);
-  copy.set(inputBytes);
-  const cs = new CompressionStream('gzip');
-  const writer = cs.writable.getWriter();
-  const writePromise = writer.write(copy).then(() => writer.close());
-  const readPromise = readAllStreamBytes(cs.readable, maxBytes);
-  const [, output] = await Promise.all([writePromise, readPromise]);
+  const output = await pipeThroughTransform(
+    inputBytes,
+    new CompressionStream('gzip'),
+    maxBytes
+  );
   return { bytes: output, timeMs: performance.now() - start };
 }
 
@@ -80,13 +126,17 @@ export async function decompressGzip(
   gzipBytes: Uint8Array,
   maxBytes: number = CODEC_LIMITS.MAX_DECODED_BYTES
 ): Promise<StreamTimingResult> {
+  if (gzipBytes.byteLength > maxBytes) {
+    throw new CodecSecurityError(
+      'STREAM_LIMIT_EXCEEDED',
+      `Entrada gzip excedeu o limite máximo permitido (${maxBytes} bytes).`
+    );
+  }
   const start = performance.now();
-  const copy = new Uint8Array(gzipBytes.byteLength);
-  copy.set(gzipBytes);
-  const ds = new DecompressionStream('gzip');
-  const writer = ds.writable.getWriter();
-  const writePromise = writer.write(copy).then(() => writer.close());
-  const readPromise = readAllStreamBytes(ds.readable, maxBytes);
-  const [, output] = await Promise.all([writePromise, readPromise]);
+  const output = await pipeThroughTransform(
+    gzipBytes,
+    new DecompressionStream('gzip'),
+    maxBytes
+  );
   return { bytes: output, timeMs: performance.now() - start };
 }
