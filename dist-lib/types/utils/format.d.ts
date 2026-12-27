@@ -1,0 +1,11 @@
+export declare function formatBytes(bytes: number): string;
+export declare function formatExactBytes(bytes: number): string;
+export { measureUtf8Bytes } from '../core/hash.js';
+export declare function formatMs(ms: number): string;
+export declare function formatPercent(value: number): string;
+export declare function formatRatio(original: number, compressed: number): string;
+export declare function savingsPercent(original: number, compressed: number): number;
+export declare function formatSavingsLabel(original: number, compressed: number): string;
+export declare function formatTokenPreview(token: string): string;
+export declare function sanitizeFilename(filename: string): string;
+export declare function downloadBytes(bytes: Uint8Array, filename: string, mimeType?: string): void;

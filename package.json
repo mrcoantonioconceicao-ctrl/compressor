@@ -2,33 +2,112 @@
   "name": "compressor-lossless",
   "private": true,
   "version": "0.1.0",
-  "description": "Núcleo TypeScript e aplicação web de compressão sem perda (CLD1) 100% no navegador, com comparação gzip e verificação SHA-256.",
+  "description": "Compressão sem perda (CLD1) para JSON e texto repetitivo, 100% local com comparação gzip e verificação SHA-256. Núcleo puro, componente React com Web Worker e script embutível em Shadow DOM.",
+  "license": "MIT",
+  "author": "Compressor Lossless contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SEU-USUARIO/compressor-lossless.git"
+  },
+  "keywords": [
+    "lossless",
+    "compression",
+    "json",
+    "cld1",
+    "gzip",
+    "sha256",
+    "web-worker",
+    "shadow-dom",
+    "react",
+    "widget"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
+  "main": "./dist-lib/index.cjs",
+  "module": "./dist-lib/index.js",
+  "types": "./dist-lib/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist-lib/index.d.ts",
+        "default": "./dist-lib/index.js"
+      },
+      "require": {
+        "types": "./dist-lib/index.d.cts",
+        "default": "./dist-lib/index.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist-lib/react.d.ts",
+        "default": "./dist-lib/react.js"
+      },
+      "require": {
+        "types": "./dist-lib/react.d.cts",
+        "default": "./dist-lib/react.cjs"
+      }
+    },
+    "./embed": {
+      "import": {
+        "types": "./dist-lib/embed.d.ts",
+        "default": "./dist-lib/embed.js"
+      },
+      "require": {
+        "types": "./dist-lib/embed.d.cts",
+        "default": "./dist-lib/embed.cjs"
+      }
+    },
+    "./styles.css": "./dist-lib/styles.css"
+  },
+  "files": [
+    "dist-lib",
+    "dist-embed",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "**/*.css",
+    "./dist-lib/embed.js",
+    "./dist-lib/embed.cjs"
+  ],
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "build:embed": "node scripts/build-embed.mjs",
+    "build:lib": "node scripts/build-lib.mjs",
+    "check:embed": "node scripts/check-embed.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist dist-embed",
+    "clean": "rm -rf dist dist-embed dist-lib",
     "lint": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "lucide-react": "^0.546.0",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
-  },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^31.3.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
+    "vite": "^8.3.0",
     "vitest": "^5.1.2"
   }
 }

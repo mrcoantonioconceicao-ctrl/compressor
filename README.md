@@ -6,14 +6,14 @@ Núcleo TypeScript e aplicação web de **compressão sem perda (*lossless*)** q
 
 ## Status do roadmap (Arquitetura em 4 camadas)
 
-Este projeto está sendo evoluído em camadas para se tornar um widget universal embutível. **As Fases 0, 1 e 2 estão implementadas neste repositório:**
+Este projeto está organizado em 4 camadas para atuar como um widget universal embutível. **As Fases 0, 1, 2 e 3 estão implementadas neste repositório** (o pacote npm da Fase 3 está **preparado, mas não publicado**):
 
 | Camada | Pasta | Status | Descrição |
 | --- | --- | --- | --- |
 | **1. Núcleo puro (`core`)** | `src/core/` | **Implementado (Fase 0)** | Codec CLD1, gzip via `CompressionStream`, SHA-256 via `crypto.subtle`, medição UTF-8 e API pública tipada (`comprimir`, `descomprimir`, `verificar`). Zero dependência de React ou DOM. |
 | **2. Componente React** | `src/widget/` | **Implementado (Fase 1)** | `<CompressorWidget />` autossuficiente com props de tema, idioma (`pt-BR`/`en`), `limiteBytes`, `mostrarGzip`, `onResultado` e `className`. CSS isolado (`.clw-*`) e execução 100% em Web Worker dedicado. |
-| **3. Script embutível** | `src/embed/` | **Implementado (Fase 2)** | Bundle único `dist-embed/compressor-widget.js` para HTML puro (`<div>` + `<script>`), com **Shadow DOM** e Web Worker embutido via Blob URL. |
-| **4. Pacote npm** | `src/lib/` | *Planejado (Fase 3)* | Build ESM + UMD via Vite library mode para publicação no npm. Ainda não existe neste repositório. |
+| **3. Script embutível** | `src/embed/` | **Implementado (Fase 2)** | Bundle único `dist-embed/compressor-widget.js` para HTML puro (`<div>` + `<script>`), com **Shadow DOM**, global único `CompressorWidget` e Web Worker embutido via Blob URL. |
+| **4. Pacote npm** | `src/lib/` | **Preparado — não publicado (Fase 3)** | `dist-lib/` com subpaths `"compressor-lossless"`, `"./react"`, `"./embed"` e `"./styles.css"`, ESM + CJS + `.d.ts`/`.d.cts`. Publicação (`npm publish`) é passo manual futuro. |
 
 A interface atual em `src/App.tsx` funciona como **página hospedeira de demonstração** embutindo `<CompressorWidget />` sem importar nem executar o codec na thread principal. Para testar o modo HTML puro sem React, abra `exemplo-embed.html` (via servidor estático local após `npm run build:embed`).
 
@@ -40,7 +40,11 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
 ├── package.json                      # Dependências e scripts Vite / TypeScript / Vitest
 ├── package-lock.json                 # Lockfile oficial (npm)
 ├── scripts/
-│   └── build-embed.mjs               # Build dedicado que gera dist-embed/compressor-widget.js
+│   ├── build-embed.mjs               # Build dedicado que gera dist-embed/compressor-widget.js
+│   ├── build-lib.mjs                 # Build da biblioteca npm (ESM/CJS/.d.ts/.d.cts/styles.css)
+│   └── check-embed.mjs               # Verificação CI de drift do dist-embed/compressor-widget.js
+├── tsconfig.json                     # Checagem estática (tsc --noEmit)
+├── tsconfig.lib.json                 # Emissão de declarações .d.ts para dist-lib/types/
 ├── vite.config.ts                    # Configuração do Vite e Tailwind CSS v4
 └── src/
     ├── core/                         # [FASE 0 - IMPLEMENTADO] Núcleo puro (zero React/DOM)
@@ -53,6 +57,7 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
     ├── widget/                       # [FASE 1 - IMPLEMENTADO] <CompressorWidget /> React + Web Worker
     │   ├── index.ts                  # Exports públicos do componente e tipos
     │   ├── CompressorWidget.tsx      # UI autossuficiente (estados, a11y, downloads, inspetor)
+    │   ├── css.d.ts                  # Declaração *.css para emissão limpa de tipos da biblioteca
     │   ├── defaultWorkerFactory.ts   # Fábrica padrão de Worker via import.meta.url
     │   ├── worker.ts                 # Web Worker dedicado executando src/core (zero-copy ArrayBuffer)
     │   ├── workerClient.ts           # Cliente do worker (cancelamento, erros, recusa sem Worker)
@@ -62,10 +67,15 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
     │   └── CompressorWidget.test.tsx # Testes do widget em jsdom com Worker mockado
     ├── embed/                        # [FASE 2 - IMPLEMENTADO] Script embutível Shadow DOM
     │   ├── index.tsx                 # API global CompressorWidget.mount(alvo, opcoes)
-    │   ├── embedWorker.ts            # Worker via Blob URL com revogação segura e fallback
+    │   ├── globalEntry.ts            # Entry IIFE (expõe apenas window.CompressorWidget)
+    │   ├── embedWorker.ts            # Worker via Blob URL com revogação segura e dica CSP worker-src blob:
     │   ├── globals.d.ts              # Declaração das constantes injetadas no build embed
     │   └── embed.test.ts             # Testes de mount/destroy, isolamento e erro sem Worker
-    ├── lib/                          # [FASE 3 - PLANEJADO] Entry points ESM/UMD para npm
+    ├── lib/                          # [FASE 3 - PREPARADO] Entry points do pacote npm (não publicado)
+    │   ├── index.ts                  # Subpath "compressor-lossless" (núcleo puro)
+    │   ├── react.ts                  # Subpath "compressor-lossless/react"
+    │   ├── embed.ts                  # Subpath "compressor-lossless/embed"
+    │   └── package.test.mjs          # Testes em Node puro importando dist-lib/ compilado
     ├── utils/
     │   └── format.ts                 # Formatação pt-BR, sanitizeFilename e download local
     ├── App.tsx                       # Página hospedeira demonstrando <CompressorWidget />
@@ -149,7 +159,8 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `289.849 bytes` (**283,06 KB** | gzip: `87.011 bytes` / **84,97 KB**).
+- **Tamanho medido do bundle único:** `289.311 bytes` (**282,53 KB** | gzip: `86.776 bytes` / **84,74 KB**).
+- **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
 - **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`20.011 chars`) estão embutidos no próprio arquivo. Nenhuma requisição de rede, telemetria ou storage é executada.
 
 ```html
@@ -172,11 +183,41 @@ Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compr
 
 Você pode montar múltiplas instâncias independentes na mesma página (veja `exemplo-embed.html`).
 
-> **Impacto em CSP (honestidade):** para funcionar inclusive quando servido de outro domínio (CDN) ou sem arquivos auxiliares, o bundle único inicia o Web Worker a partir de uma **Blob URL** (revogada ao encerrar o worker). Políticas CSP muito restritas precisam incluir `worker-src 'self' blob:;` (caso contrário, o navegador bloqueia a criação do worker e o widget exibe erro explícito orientando sobre `worker-src blob:`).
+> **Impacto em CSP (honestidade):** o bundle único inicia o Web Worker a partir de uma **Blob URL** (revogada ao encerrar o worker) e não inclui fallback para arquivo externo `compressor-worker.js`. Políticas CSP muito restritas precisam incluir `worker-src 'self' blob:;` (caso contrário, o navegador bloqueia a criação do worker e o widget exibe erro explícito orientando sobre `worker-src blob:`).
 
-### Camada 4 *(planejada — ainda não disponível)*
+### Camada 4 — Pacote npm (`src/lib/` → `dist-lib/`) *(preparado — não publicado)*
 
-- **Camada 4 (pacote npm ESM + UMD):** será adicionada na Fase 3 via Vite library mode.
+O pacote `compressor-lossless` está pronto para build e empacotamento local (`npm run build:lib` / `npm pack --dry-run`), mas **não foi publicado no npm**. O `package.json` mantém `"private": true` como trava de segurança contra publicação acidental e `repository.url` com placeholder (`https://github.com/SEU-USUARIO/compressor-lossless.git`).
+
+#### Subpaths e tamanhos medidos (`npm run build:lib`)
+
+| Subpath | Arquivo | Tamanho | Gzip | Observação |
+| --- | --- | --- | --- | --- |
+| `compressor-lossless` | `dist-lib/index.js` | `23.009 B` (22,47 KB) | `6.936 B` (6,77 KB) | Núcleo puro ESM (zero React/DOM/CSS) |
+| `compressor-lossless` | `dist-lib/index.cjs` | `18.281 B` (17,85 KB) | `6.065 B` (5,92 KB) | Núcleo puro CJS (zero React/DOM/CSS) |
+| `compressor-lossless/react` | `dist-lib/react.js` | `65.154 B` (63,63 KB) | `17.032 B` (16,63 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `54.517 B` (53,24 KB) | `15.558 B` (15,19 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `84.045 B` (82,08 KB) | `21.087 B` (20,59 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `72.208 B` (70,52 KB) | `19.493 B` (19,04 KB) | Versão CJS |
+| `compressor-lossless/styles.css` | `dist-lib/styles.css` | `16.224 B` (15,84 KB) | `3.312 B` (3,23 KB) | CSS explícito (`.clw-*`) para consumidores React |
+
+Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
+
+#### Uso previsto após publicação manual
+
+```ts
+// 1. Núcleo puro (Node 20+ ou navegador, zero React/CSS)
+import { comprimir, descomprimir, verificar } from 'compressor-lossless';
+
+// 2. Componente React (importe o CSS explicitamente; seguro para SSR)
+import { CompressorWidget } from 'compressor-lossless/react';
+import 'compressor-lossless/styles.css';
+
+// 3. Montador Shadow DOM (acessa window/document somente ao chamar mount())
+import { mount } from 'compressor-lossless/embed';
+```
+
+> **Publicação manual futura:** quando desejar publicar no npm, atualize `repository.url` em `package.json`, remova `"private": true`, rode `npm run build:embed && npm run check:embed && npm run build:lib && npm test && npm run lint`, confira `npm pack --dry-run` e execute `npm publish` manualmente.
 
 ---
 
@@ -235,12 +276,14 @@ npm run dev
 | Comando | Descrição |
 | --- | --- |
 | `npm run dev` | Inicia o servidor de desenvolvimento Vite na porta `3000` |
-| `npm test` | Executa as suítes de testes (núcleo, widget e embed) via Vitest |
+| `npm test` | Executa as suítes de testes (núcleo, widget, embed e empacotamento `dist-lib`) via Vitest |
 | `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` (incluindo os testes) |
 | `npm run build` | Gera a build de produção do app demo em `dist/` |
 | `npm run build:embed` | Gera o bundle único embutível em `dist-embed/compressor-widget.js` |
+| `npm run check:embed` | Falha (exit 1) se `dist-embed/compressor-widget.js` estiver ausente ou dessincronizado do fonte |
+| `npm run build:lib` | Gera a biblioteca npm em `dist-lib/` (ESM, CJS, `.d.ts`, `.d.cts` e `styles.css`) |
 | `npm run preview` | Serve localmente a build de produção |
-| `npm run clean` | Remove os diretórios de build (`dist` e `dist-embed`) |
+| `npm run clean` | Remove os diretórios de build (`dist`, `dist-embed` e `dist-lib`) |
 
 ---
 

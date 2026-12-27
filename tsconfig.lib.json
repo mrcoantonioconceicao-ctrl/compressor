@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": [],
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "strict": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist-lib/types"
+  },
+  "include": [
+    "src/lib/**/*.ts",
+    "src/core/**/*.ts",
+    "src/widget/**/*.ts",
+    "src/widget/**/*.tsx",
+    "src/embed/**/*.ts",
+    "src/embed/**/*.tsx",
+    "src/utils/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "dist-lib",
+    "dist-embed",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/widget/worker.ts",
+    "src/embed/globalEntry.ts"
+  ]
+}

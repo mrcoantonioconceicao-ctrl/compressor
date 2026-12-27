@@ -23,6 +23,9 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Gerar build da biblioteca npm
+        run: npm run build:lib
+
       - name: Executar testes
         run: npm test
 
@@ -31,3 +34,6 @@ jobs:
 
       - name: Gerar build de produção
         run: npm run build
+
+      - name: Verificar sincronismo do bundle embed
+        run: npm run check:embed

@@ -249,12 +249,12 @@ describe('src/embed: API global CompressorWidget.mount + Shadow DOM', () => {
   });
 
   test('createEmbedWorker revoga Blob URL ao encerrar e informa CSP se Blob for bloqueado', () => {
-    const worker = createEmbedWorker(undefined, 'self.onmessage = () => {};');
+    const worker = createEmbedWorker('self.onmessage = () => {};');
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
     worker.terminate();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-worker-url');
 
-    // Simula bloqueio por CSP (SecurityError) ao tentar Blob URL sem scriptBaseUrl
+    // Simula bloqueio por CSP (SecurityError) ao tentar Blob URL
     Object.defineProperty(globalThis, 'Worker', {
       value: function ThrowingWorker() {
         throw new Error('Blocked by CSP worker-src');
@@ -263,8 +263,11 @@ describe('src/embed: API global CompressorWidget.mount + Shadow DOM', () => {
       configurable: true,
     });
 
-    expect(() => createEmbedWorker(undefined, 'self.onmessage = () => {};')).toThrow(
+    expect(() => createEmbedWorker('self.onmessage = () => {};')).toThrow(
       /worker-src blob:/i
     );
+
+    // Mesmo sem código embutido, orienta sobre worker-src blob:
+    expect(() => createEmbedWorker('')).toThrow(/worker-src blob:/i);
   });
 });

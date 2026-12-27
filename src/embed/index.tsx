@@ -8,7 +8,7 @@ import {
   type TemaWidget,
 } from '../widget/protocol';
 import { WorkerFactoryContext } from '../widget/workerClient';
-import { createEmbedWorker, resolveCurrentScriptBaseUrl } from './embedWorker';
+import { createEmbedWorker } from './embedWorker';
 
 export interface MountOptions {
   tema?: TemaWidget;
@@ -27,8 +27,6 @@ export interface CompressorWidgetInstance {
 export interface CompressorWidgetGlobalAPI {
   mount: (alvo: string | HTMLElement, opcoes?: MountOptions) => CompressorWidgetInstance;
 }
-
-const SCRIPT_BASE_URL = resolveCurrentScriptBaseUrl();
 
 const SHADOW_RESET_CSS = ':host { all: initial; display: block; }\n';
 
@@ -92,7 +90,7 @@ export function mount(
     }
   };
 
-  const workerFactory = () => createEmbedWorker(SCRIPT_BASE_URL);
+  const workerFactory = () => createEmbedWorker();
 
   const root: Root = createRoot(mountNode, {
     identifierPrefix: `clw-embed-${instanceId}-`,
