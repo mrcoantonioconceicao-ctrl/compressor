@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import type {
   ResultadoCompressaoTransfer,
   ResultadoDescompressaoTransfer,
@@ -7,6 +8,13 @@ import type {
   WorkerResponse,
 } from './protocol';
 import type { ResultadoVerificacao } from '../core/types';
+import { createDefaultWorker } from './defaultWorkerFactory';
+
+export type WorkerFactory = () => Worker;
+
+export const WorkerFactoryContext = createContext<WorkerFactory | undefined>(
+  undefined
+);
 
 export class WidgetWorkerError extends Error {
   public readonly code: WorkerErrorCode;
@@ -57,6 +65,11 @@ export class CodecWorkerClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
+  private readonly workerFactory?: WorkerFactory;
+
+  constructor(workerFactory?: WorkerFactory) {
+    this.workerFactory = workerFactory;
+  }
 
   private ensureWorker(): Worker {
     if (this.worker) {
@@ -70,9 +83,9 @@ export class CodecWorkerClient {
       );
     }
 
-    const worker = new Worker(new URL('./worker.ts', import.meta.url), {
-      type: 'module',
-    });
+    const worker = this.workerFactory
+      ? this.workerFactory()
+      : createDefaultWorker();
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;

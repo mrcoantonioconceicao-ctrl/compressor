@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { measureUtf8Bytes } from '../core/hash';
 import type { CodecMode } from '../core/cld1';
 import { downloadBytes, formatTokenPreview } from '../utils/format';
@@ -11,8 +11,16 @@ import {
   type ResultadoWidget,
   type WorkerProgressPhase,
 } from './protocol';
-import { CodecWorkerClient, WidgetWorkerError, hasCld1Magic } from './workerClient';
+import {
+  CodecWorkerClient,
+  WidgetWorkerError,
+  WorkerFactoryContext,
+  hasCld1Magic,
+} from './workerClient';
 import './widget.css';
+
+const UTF8_DEBOUNCE_THRESHOLD = 4096;
+const UTF8_DEBOUNCE_MS = 150;
 
 const textEncoder = new TextEncoder();
 const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
@@ -102,6 +110,7 @@ export function CompressorWidget({
   const [decompResult, setDecompResult] = useState<ResultadoDescompressaoWidget | null>(null);
   const [copiedHash, setCopiedHash] = useState<'orig' | 'rest' | null>(null);
 
+  const workerFactory = useContext(WorkerFactoryContext);
   const clientRef = useRef<CodecWorkerClient | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cljsonInputRef = useRef<HTMLInputElement>(null);
@@ -111,7 +120,7 @@ export function CompressorWidget({
 
   const getClient = (): CodecWorkerClient => {
     if (!clientRef.current) {
-      clientRef.current = new CodecWorkerClient();
+      clientRef.current = new CodecWorkerClient(workerFactory);
     }
     return clientRef.current;
   };
@@ -126,6 +135,25 @@ export function CompressorWidget({
     };
   }, []);
 
+  const [measuredTextStats, setMeasuredTextStats] = useState<{
+    bytes: number;
+    exceeded: boolean;
+  }>({ bytes: 0, exceeded: false });
+
+  useEffect(() => {
+    if (uploadedBytes) return;
+    if (inputText.length <= UTF8_DEBOUNCE_THRESHOLD) {
+      const m = measureUtf8Bytes(inputText, limiteBytes);
+      setMeasuredTextStats({ bytes: m.bytes, exceeded: m.exceeded });
+      return;
+    }
+    const timer = setTimeout(() => {
+      const m = measureUtf8Bytes(inputText, limiteBytes);
+      setMeasuredTextStats({ bytes: m.bytes, exceeded: m.exceeded });
+    }, UTF8_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [inputText, uploadedBytes, limiteBytes]);
+
   const inputStats = useMemo(() => {
     if (uploadedBytes) {
       return {
@@ -134,13 +162,12 @@ export function CompressorWidget({
         exceedsLimit: uploadedBytes.byteLength > limiteBytes,
       };
     }
-    const measured = measureUtf8Bytes(inputText, limiteBytes);
     return {
-      bytes: measured.bytes,
+      bytes: measuredTextStats.bytes,
       chars: inputText.length,
-      exceedsLimit: measured.exceeded,
+      exceedsLimit: measuredTextStats.exceeded,
     };
-  }, [inputText, uploadedBytes, limiteBytes]);
+  }, [inputText, uploadedBytes, limiteBytes, measuredTextStats]);
 
   const mapErrorMessage = (err: unknown): string => {
     if (err instanceof WidgetWorkerError) {

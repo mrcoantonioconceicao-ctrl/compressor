@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Compressor Lossless — Exemplo Embed (HTML puro sem React)</title>
+    <style>
+      /* CSS intencionalmente agressivo do site hospedeiro para comprovar o isolamento do Shadow DOM */
+      body {
+        margin: 0;
+        font-family: Georgia, serif;
+        background: #f1f5f9;
+        color: #1e293b;
+        padding: 32px 24px;
+      }
+      .host-page {
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      .host-page button {
+        background: #7e22ce;
+        color: #fff;
+        border: none;
+        padding: 10px 16px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .host-page textarea {
+        font-size: 26px;
+        background: #fef08a;
+      }
+      .host-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+        gap: 24px;
+        margin-top: 24px;
+      }
+      .host-log {
+        margin-top: 12px;
+        padding: 10px 12px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        color: #334155;
+      }
+      .host-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="host-page">
+      <h1>Exemplo de uso em HTML puro (sem React)</h1>
+      <p>
+        Esta página carrega apenas <code>dist-embed/compressor-widget.js</code> e monta duas
+        instâncias independentes com temas e idiomas diferentes. Mesmo com CSS agressivo no
+        hospedeiro (botões roxos e textarea amarela), o Shadow DOM mantém os dois widgets isolados.
+      </p>
+
+      <div class="host-controls">
+        <button id="toggle-inst1" type="button">Destruir / Remontar instância clara</button>
+        <button id="toggle-inst2" type="button">Destruir / Remontar instância escura</button>
+      </div>
+
+      <section class="host-grid">
+        <div>
+          <div id="compressor-claro"></div>
+          <div id="log-claro" class="host-log">Instância 1 (claro / pt-BR): aguardando medição…</div>
+        </div>
+
+        <div>
+          <div id="compressor-escuro"></div>
+          <div id="log-escuro" class="host-log">Instance 2 (dark / en): awaiting measurement…</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Gera o bundle antes de abrir: npm run build:embed -->
+    <script src="./dist-embed/compressor-widget.js"></script>
+    <script>
+      const logClaro = document.getElementById('log-claro');
+      const logEscuro = document.getElementById('log-escuro');
+
+      function formatLog(prefix, r) {
+        return `${prefix}: ${r.tamanhoOriginal} B → ${r.tamanhoComprimido} B (${r.taxa.toFixed(2)}x) · SHA-256 ${r.roundTripOk ? 'OK' : 'DIFF'}`;
+      }
+
+      let inst1 = window.CompressorWidget.mount('#compressor-claro', {
+        tema: 'claro',
+        idioma: 'pt-BR',
+        mostrarGzip: true,
+        onResultado: (r) => {
+          logClaro.textContent = formatLog('Instância 1', r);
+        },
+      });
+
+      let inst2 = window.CompressorWidget.mount('#compressor-escuro', {
+        tema: 'escuro',
+        idioma: 'en',
+        limiteBytes: 2 * 1024 * 1024,
+        mostrarGzip: true,
+      });
+
+      // Demonstra também a inscrição via método retornado pela instância
+      inst2.onResultado((r) => {
+        logEscuro.textContent = formatLog('Instance 2', r);
+      });
+
+      document.getElementById('toggle-inst1').addEventListener('click', () => {
+        if (inst1) {
+          inst1.destroy();
+          inst1 = null;
+          logClaro.textContent = 'Instância 1 destruída.';
+        } else {
+          inst1 = window.CompressorWidget.mount('#compressor-claro', {
+            tema: 'claro',
+            idioma: 'pt-BR',
+            mostrarGzip: true,
+            onResultado: (r) => {
+              logClaro.textContent = formatLog('Instância 1', r);
+            },
+          });
+          logClaro.textContent = 'Instância 1 remontada: aguardando medição…';
+        }
+      });
+
+      document.getElementById('toggle-inst2').addEventListener('click', () => {
+        if (inst2) {
+          inst2.destroy();
+          inst2 = null;
+          logEscuro.textContent = 'Instance 2 destroyed.';
+        } else {
+          inst2 = window.CompressorWidget.mount('#compressor-escuro', {
+            tema: 'escuro',
+            idioma: 'en',
+            limiteBytes: 2 * 1024 * 1024,
+            mostrarGzip: true,
+          });
+          inst2.onResultado((r) => {
+            logEscuro.textContent = formatLog('Instance 2', r);
+          });
+          logEscuro.textContent = 'Instance 2 remounted: awaiting measurement…';
+        }
+      });
+    </script>
+  </body>
+</html>
