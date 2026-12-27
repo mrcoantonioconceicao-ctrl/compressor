@@ -6,16 +6,16 @@ Núcleo TypeScript e aplicação web de **compressão sem perda (*lossless*)** q
 
 ## Status do roadmap (Arquitetura em 4 camadas)
 
-Este projeto está sendo evoluído em camadas para se tornar um widget universal embutível. **Apenas a Fase 0 está implementada neste repositório até o momento:**
+Este projeto está sendo evoluído em camadas para se tornar um widget universal embutível. **As Fases 0 e 1 estão implementadas neste repositório:**
 
 | Camada | Pasta | Status | Descrição |
 | --- | --- | --- | --- |
 | **1. Núcleo puro (`core`)** | `src/core/` | **Implementado (Fase 0)** | Codec CLD1, gzip via `CompressionStream`, SHA-256 via `crypto.subtle`, medição UTF-8 e API pública tipada (`comprimir`, `descomprimir`, `verificar`). Zero dependência de React ou DOM. |
-| **2. Componente React** | `src/widget/` | *Planejado (Fase 1)* | `<CompressorWidget />` com props de tema, idioma (`pt-BR`/`en`) e callback `onResultado`. Ainda não existe neste repositório. |
+| **2. Componente React** | `src/widget/` | **Implementado (Fase 1)** | `<CompressorWidget />` autossuficiente com props de tema, idioma (`pt-BR`/`en`), `limiteBytes`, `mostrarGzip`, `onResultado` e `className`. CSS isolado (`.clw-*`) e execução 100% em Web Worker dedicado. |
 | **3. Script embutível** | `src/embed/` | *Planejado (Fase 2)* | Uso em HTML puro com `<div>` + `<script>` e CSS isolado via Shadow DOM. Ainda não existe neste repositório. |
 | **4. Pacote npm** | `src/lib/` | *Planejado (Fase 3)* | Build ESM + UMD via Vite library mode para publicação no npm. Ainda não existe neste repositório. |
 
-A interface atual em `src/App.tsx` funciona como **aplicação de demonstração** consumindo diretamente `src/core/`.
+A interface atual em `src/App.tsx` funciona como **página hospedeira de demonstração** embutindo `<CompressorWidget />` sem importar nem executar o codec na thread principal.
 
 ---
 
@@ -47,18 +47,26 @@ A interface atual em `src/App.tsx` funciona como **aplicação de demonstração
     │   ├── gzip.ts                   # CompressionStream/DecompressionStream com teto em entrada e saída
     │   ├── hash.ts                   # sha256Hex, bytesEqual e measureUtf8Bytes
     │   └── core.test.ts              # Suíte de testes do núcleo e segurança (npm test / Vitest)
-    ├── widget/                       # [FASE 1 - PLANEJADO] <CompressorWidget /> React
+    ├── widget/                       # [FASE 1 - IMPLEMENTADO] <CompressorWidget /> React + Web Worker
+    │   ├── index.ts                  # Exports públicos do componente e tipos
+    │   ├── CompressorWidget.tsx      # UI autossuficiente (estados, a11y, downloads, inspetor)
+    │   ├── worker.ts                 # Web Worker dedicado executando src/core (zero-copy ArrayBuffer)
+    │   ├── workerClient.ts           # Cliente do worker (cancelamento, erros, recusa sem Worker)
+    │   ├── protocol.ts               # Mensagens e tipos públicos do widget
+    │   ├── i18n.ts                   # Textos bilíngues pt-BR / en
+    │   ├── widget.css                # CSS isolado com prefixo .clw- (temas claro/escuro/auto)
+    │   └── CompressorWidget.test.tsx # Testes do widget em jsdom com Worker mockado
     ├── embed/                        # [FASE 2 - PLANEJADO] Loader HTML + Shadow DOM
     ├── lib/                          # [FASE 3 - PLANEJADO] Entry points ESM/UMD para npm
-    ├── components/                   # Componentes da aplicação de demonstração atual
-    │   ├── MetricsSection.tsx        # Veredito SHA-256, métricas, barras, tabela e downloads
-    │   └── DictionaryInspector.tsx   # Decomposição binária, dicionário e prévia restaurada
+    ├── components/                   # Componentes legados da demo anterior
+    │   ├── MetricsSection.tsx
+    │   └── DictionaryInspector.tsx
     ├── types/
-    │   └── workbench.ts              # Tipos de estado da demo
+    │   └── workbench.ts
     ├── utils/
     │   └── format.ts                 # Formatação pt-BR, sanitizeFilename e download local
-    ├── App.tsx                       # App de demonstração consumindo src/core
-    ├── index.css                     # Estilos globais (Tailwind v4)
+    ├── App.tsx                       # Página hospedeira demonstrando <CompressorWidget />
+    ├── index.css                     # Estilos globais da página hospedeira (Tailwind v4)
     └── main.tsx                      # Ponto de entrada React
 ```
 
@@ -110,9 +118,32 @@ const restaurado = await descomprimir(resultado.bytes);
 
 > Em entradas vazias (`0` bytes), `taxa` e `economiaPercentual` retornam `0` (evitando divisão por zero).
 
-### Camadas 2, 3 e 4 *(planejadas — ainda não disponíveis)*
+### Camada 2 — Componente React (`src/widget/`) *(disponível agora)*
 
-- **Camada 2 (`<CompressorWidget />`):** será adicionada na Fase 1 como wrapper React sobre `src/core/`.
+Componente autossuficiente com CSS isolado (prefixo `.clw-*`, sem depender de Tailwind no hospedeiro) e execução **100% em Web Worker dedicado** (`src/widget/worker.ts`) com transferência zero-copy de `ArrayBuffer` e cancelamento real via `worker.terminate()`. Se o navegador não oferecer `Worker`, o widget recusa a operação com mensagem clara em vez de congelar a thread principal.
+
+```tsx
+import { CompressorWidget, type ResultadoWidget } from './src/widget';
+
+export function MinhaPagina() {
+  const handleResultado = (res: ResultadoWidget) => {
+    console.log(res.tamanhoOriginal, res.tamanhoComprimido, res.taxa, res.sha256, res.roundTripOk);
+  };
+
+  return (
+    <CompressorWidget
+      tema="auto"                  // 'claro' | 'escuro' | 'auto'
+      idioma="pt-BR"               // 'pt-BR' | 'en'
+      limiteBytes={8 * 1024 * 1024} // padrão: 8 MiB
+      mostrarGzip={true}
+      onResultado={handleResultado}
+    />
+  );
+}
+```
+
+### Camadas 3 e 4 *(planejadas — ainda não disponíveis)*
+
 - **Camada 3 (`<div>` + `<script>` com Shadow DOM):** será adicionada na Fase 2 para embutir em páginas HTML puras.
 - **Camada 4 (pacote npm ESM + UMD):** será adicionada na Fase 3 via Vite library mode.
 
