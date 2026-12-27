@@ -1,74 +1,121 @@
 # Compressor Lossless
 
-Aplicação web de **compressão sem perda (*lossless*)** escrita em TypeScript que executa **100% no navegador**, sem envio de dados para servidores. Projetada especificamente para **JSON repetitivo e arquivos de texto**, ela permite comprimir, comparar com `gzip` nativo, descomprimir e comprovar integridade bit a bit por meio de hash **SHA-256**.
+Núcleo TypeScript e aplicação web de **compressão sem perda (*lossless*)** que executa **100% no navegador** (ou em Node.js/Bun/Web Workers no núcleo puro), sem envio de dados para servidores. Projetado para **JSON repetitivo e arquivos de texto**, combina o formato binário próprio `CLD1` (dicionário + referências), comparação com `gzip` nativo (`CompressionStream`) e verificação de integridade bit a bit via **SHA-256**.
 
 ---
 
-## Para que serve o sistema
+## Status do roadmap (Arquitetura em 4 camadas)
 
-O **Compressor Lossless** resolve um problema prático de engenharia de dados e desenvolvimento: **reduzir o tamanho de payloads estruturados e textos repetitivos mantendo fidelidade absoluta ao arquivo original** (incluindo espaços em branco, indentação, quebras de linha `\n`/`\r\n`, ordem de chaves, chaves duplicadas, formatação numérica literal como `1.00` ou `-0` e sequências de escape Unicode).
+Este projeto está sendo evoluído em camadas para se tornar um widget universal embutível. **Apenas a Fase 0 está implementada neste repositório até o momento:**
 
-Principais usos:
+| Camada | Pasta | Status | Descrição |
+| --- | --- | --- | --- |
+| **1. Núcleo puro (`core`)** | `src/core/` | **Implementado (Fase 0)** | Codec CLD1, gzip via `CompressionStream`, SHA-256 via `crypto.subtle`, medição UTF-8 e API pública tipada (`comprimir`, `descomprimir`, `verificar`). Zero dependência de React ou DOM. |
+| **2. Componente React** | `src/widget/` | *Planejado (Fase 1)* | `<CompressorWidget />` com props de tema, idioma (`pt-BR`/`en`) e callback `onResultado`. Ainda não existe neste repositório. |
+| **3. Script embutível** | `src/embed/` | *Planejado (Fase 2)* | Uso em HTML puro com `<div>` + `<script>` e CSS isolado via Shadow DOM. Ainda não existe neste repositório. |
+| **4. Pacote npm** | `src/lib/` | *Planejado (Fase 3)* | Build ESM + UMD via Vite library mode para publicação no npm. Ainda não existe neste repositório. |
 
-- **Avaliar ganho real de compressão** em arquivos JSON exportados de APIs, bancos de dados, ERPs, logs estruturados, NDJSON, CSV e texto plano.
-- **Comparar um codec estrutural por dicionário + referências** (formato próprio `.cljson`) diretamente contra o **`gzip` nativo do navegador** (`CompressionStream` / `DecompressionStream`).
-- **Auditar a integridade de round-trip** (comprimir → descomprimir) garantindo que cada bit restaurado é exatamente igual ao original via comparação byte a byte e hash **SHA-256**.
-- **Inspecionar como a compressão funcionou**, visualizando a divisão do binário final (cabeçalho, dicionário e fluxo codificado), as referências emitidas e os tokens que mais economizaram bytes.
-- **Gerar e reabrir arquivos `.cljson`**, com suporte a download do arquivo comprimido, do arquivo restaurado e da saída `.gz`.
-
----
-
-## Escopo e transparência
-
-- **Sem dados simulados ou mocks:** o aplicativo inicia vazio e mede exclusivamente o texto colado ou o arquivo enviado pelo usuário. Todos os tamanhos, taxas, economias e tempos exibidos são medidos em tempo de execução no próprio navegador.
-- **Sem envio externo:** todo o processamento ocorre localmente via JavaScript/TypeScript, `Web Crypto API` e `CompressionStream`.
-- **O que não é alvo deste app:** o sistema **não promete** compressão de vídeo, áudio ou imagens já comprimidas (como JPEG, PNG, MP4, MP3). Entradas muito pequenas ou com baixa repetição podem ficar maiores que o original devido ao overhead do cabeçalho e do dicionário — e o aplicativo exibe esse resultado real sem mascará-lo.
+A interface atual em `src/App.tsx` funciona como **aplicação de demonstração** consumindo diretamente `src/core/`.
 
 ---
 
-## Funcionalidades
+## Limites honestos e transparência
 
-1. **Entrada flexível de dados**
-   - Área de texto para colar JSON ou texto diretamente.
-   - Envio de arquivos locais via seletor ou *drag and drop* (`.json`, `.txt`, `.log`, `.csv`, `.ndjson`, `.xml`, `.md` e `.cljson`).
-   - Detecção automática de arquivos `.cljson` ao soltar ou selecionar para descompressão imediata.
-   - Contagem em tempo real de bytes (UTF-8 ou tamanho binário do arquivo enviado) e caracteres.
+- **Sem dados simulados ou mocks:** o aplicativo inicia vazio e mede exclusivamente o texto colado ou o arquivo enviado pelo usuário. Todos os tamanhos, taxas, economias e tempos são medidos em tempo de execução.
+- **Sem envio externo:** todo o processamento ocorre localmente via TypeScript, `Web Crypto API` e `CompressionStream`. Não há backend, API keys nem telemetria.
+- **Arquivos já comprimidos não encolhem:** formatos como **JPEG, PNG, MP4, MP3, ZIP** ou streams já passados por `gzip` não reduzem de tamanho e normalmente crescem alguns bytes pelo overhead do cabeçalho.
+- **Entradas pequenas ou com pouca repetição podem crescer:** o cabeçalho e a tabela do dicionário têm custo fixo em bytes; quando o resultado fica maior que a entrada, a taxa exibida é `< 1x` e a economia percentual é negativa.
+- **Não promete vencer `gzip` ou `zstd` em taxa:** o `CLD1` é um codec simples, inspecionável e educacional/verificável. Seu valor está em manter privacidade local, comprovar round-trip bit a bit via SHA-256 e permitir inspecionar o dicionário e as referências.
+- **Limitação conhecida do formato `CLD1` v1 (sem checksum embutido):** o contêiner binário `CLD1` não armazena um CRC/SHA-256 interno. Um *bit-flip* em cabeçalho, modo, `expectedLength`, varint ou opcode é rejeitado por `verificar(bytes)`, mas uma alteração de bit dentro de um payload literal ou entrada de dicionário que continue estruturalmente válida só é detectada comparando o `sha256` retornado com o hash original salvo.
 
-2. **Compressão sem perda (`.cljson` / `CLD1`)**
-   - **Modo JSON (`0x01`):** tokenizador que preserva todos os caracteres originais, capturando chaves de objeto (ex.: `"campo": `), strings literais, sequências de pontuação/indentação e números literais sem passar por `JSON.parse`/`JSON.stringify` para reescrita.
-   - **Modo texto (`0x02`):** tokenizador por palavras, espaços/quebras de linha e pontuação para logs, CSV, Markdown e texto geral.
-   - **Modo bruto (`0x00`):** fallback automático caso o arquivo enviado contenha bytes não UTF-8, preservando o conteúdo exatamente como foi lido.
+---
 
-3. **Comparação real com `gzip` nativo**
-   - Executa compressão e descompressão usando `CompressionStream('gzip')` e `DecompressionStream('gzip')` do próprio navegador.
-   - Mede tamanho final, taxa de compressão, economia percentual, tempo de compressão, tempo de descompressão e verificação SHA-256.
-   - Detecta automaticamente caso o navegador não ofereça suporte a `CompressionStream` e informa o usuário.
+## Estrutura de pastas (atual e prevista)
 
-4. **Verificação de integridade bit a bit**
-   - Calcula o hash **SHA-256** do conteúdo original e do conteúdo restaurado via `crypto.subtle.digest('SHA-256', ...)`.
-   - Realiza comparação byte a byte (`bytesEqual`) entre as duas entradas.
-   - Exibe o resultado explícito (**`idêntico`** ou **`diferente`**), os dois hashes completos e botão para copiar cada hash.
+```text
+├── index.html                        # Metadados e título (sem fontes/URLs externas)
+├── package.json                      # Dependências e scripts Vite / TypeScript
+├── vite.config.ts                    # Configuração do Vite e Tailwind CSS v4
+└── src/
+    ├── core/                         # [FASE 0 - IMPLEMENTADO] Núcleo puro (zero React/DOM)
+    │   ├── index.ts                  # API pública: comprimir, descomprimir, verificar e re-exports
+    │   ├── types.ts                  # Tipos públicos em português
+    │   ├── cld1.ts                   # Codec CLD1 endurecido (CODEC_LIMITS, CodecSecurityError)
+    │   ├── gzip.ts                   # CompressionStream/DecompressionStream com teto em stream
+    │   ├── hash.ts                   # sha256Hex, bytesEqual e measureUtf8Bytes
+    │   └── core.test.ts              # Suíte de testes do núcleo e segurança (bun test)
+    ├── widget/                       # [FASE 1 - PLANEJADO] <CompressorWidget /> React
+    ├── embed/                        # [FASE 2 - PLANEJADO] Loader HTML + Shadow DOM
+    ├── lib/                          # [FASE 3 - PLANEJADO] Entry points ESM/UMD para npm
+    ├── components/                   # Componentes da aplicação de demonstração atual
+    │   ├── MetricsSection.tsx        # Veredito SHA-256, métricas, barras, tabela e downloads
+    │   └── DictionaryInspector.tsx   # Decomposição binária, dicionário e prévia restaurada
+    ├── types/
+    │   └── workbench.ts              # Tipos de estado da demo
+    ├── utils/
+    │   └── format.ts                 # Formatação pt-BR, sanitizeFilename e download local
+    ├── App.tsx                       # App de demonstração consumindo src/core
+    ├── index.css                     # Estilos globais (Tailwind v4)
+    └── main.tsx                      # Ponto de entrada React
+```
 
-5. **Inspeção estrutural do arquivo comprimido**
-   - Decomposição real em bytes: **Cabeçalho**, **Dicionário** e **Fluxo codificado**.
-   - Contadores de operações: **referências de dicionário**, **referências de sequência** (e quantos tokens foram cobertos por elas) e **literais diretos**.
-   - Tabela dos principais tokens armazenados no dicionário (até os 40 com maior economia líquida), exibindo índice, conteúdo, tamanho do token, custo da referência, número de ocorrências e economia líquida em bytes.
-   - Aba de prévia do texto restaurado (primeiros 4.000 caracteres).
+---
 
-6. **Descompressão avulsa e downloads**
-   - Descompressão independente de arquivos `.cljson` já salvos, exibindo tamanho original/restaurado, tempo de abertura, quantidade de entradas no dicionário e hash SHA-256.
-   - Download dos três artefatos medidos:
-     - Arquivo comprimido (`.cljson`)
-     - Arquivo restaurado (preservando a extensão original ou usando `.json`/`.txt`)
-     - Arquivo comprimido via gzip (`.gz`, quando disponível no navegador)
+## Como usar cada camada
+
+### Camada 1 — Núcleo puro (`src/core/`) *(disponível agora)*
+
+Não importa `react`, `window` nem `document`. Pode ser usado em navegador, Web Worker, Node.js 20+ ou Bun.
+
+```ts
+import {
+  comprimir,
+  descomprimir,
+  verificar,
+  CODEC_LIMITS,
+  CodecSecurityError,
+} from './src/core';
+
+// 1. Comprimir string UTF-8 ou Uint8Array (opcionalmente comparando com gzip nativo)
+const resultado = await comprimir(
+  JSON.stringify([{ status: 'ativo', tipo: 'padrao' }, { status: 'ativo', tipo: 'padrao' }]),
+  { compararGzip: true }
+);
+
+// resultado: {
+//   bytes, tamanhoOriginal, tamanhoComprimido, taxa, economiaPercentual,
+//   modo, sha256, sha256Restaurado, roundTripOk,
+//   tempoCompressaoMs, tempoDescompressaoMs, stats, gzip?
+// }
+
+// 2. Verificar validade estrutural sem lançar exceção
+const check = await verificar(resultado.bytes);
+// check.valido === true && check.sha256 === resultado.sha256
+
+// 3. Descomprimir (lança CodecSecurityError em caso de corrupção ou violação de limites)
+const restaurado = await descomprimir(resultado.bytes);
+// restaurado.bytes, restaurado.texto (string | null para binário não UTF-8), restaurado.sha256
+```
+
+#### Contrato da API pública (`src/core/index.ts`)
+
+| Função | Entrada | Retorno | Comportamento |
+| --- | --- | --- | --- |
+| `comprimir(dado, opcoes?)` | `string \| Uint8Array`, `{ compararGzip?: boolean }` | `Promise<ResultadoCompressao>` | Valida o limite UTF-8 real antes de codificar (`CODEC_LIMITS.MAX_DECODED_BYTES`), codifica em `CLD1`, executa round-trip imediato e compara `sha256` + `bytesEqual`. Se `compararGzip: true`, mede também `gzip` nativo quando suportado pelo ambiente. |
+| `descomprimir(bytes)` | `Uint8Array` | `Promise<ResultadoDescompressao>` | Decodifica sob `CODEC_LIMITS`, calcula `sha256` e tenta decodificação UTF-8 estrita (`texto: null` se os bytes não forem UTF-8 válido). Lança `CodecSecurityError` se inválido. |
+| `verificar(bytes)` | `Uint8Array` | `Promise<ResultadoVerificacao>` | Nunca lança exceção para entradas malformadas: retorna `valido`, `formato` (`'CLD1' \| 'desconhecido'`), `codigoErro`/`erro` e `sha256` quando estruturalmente decodificável. |
+
+> Em entradas vazias (`0` bytes), `taxa` e `economiaPercentual` retornam `0` (evitando divisão por zero).
+
+### Camadas 2, 3 e 4 *(planejadas — ainda não disponíveis)*
+
+- **Camada 2 (`<CompressorWidget />`):** será adicionada na Fase 1 como wrapper React sobre `src/core/`.
+- **Camada 3 (`<div>` + `<script>` com Shadow DOM):** será adicionada na Fase 2 para embutir em páginas HTML puras.
+- **Camada 4 (pacote npm ESM + UMD):** será adicionada na Fase 3 via Vite library mode.
 
 ---
 
 ## Como funciona o formato binário `CLD1` (`.cljson`)
-
-O codec implementado em `src/compression/losslessCodec.ts` gera um fluxo binário compacto e determinístico:
-
-### Estrutura geral
 
 1. **Cabeçalho**
    - `4 bytes`: assinatura mágica `CLD1` (`0x43 0x4C 0x44 0x31`)
@@ -76,14 +123,14 @@ O codec implementado em `src/compression/losslessCodec.ts` gera um fluxo binári
    - `1 byte`: modo (`0x00` bruto, `0x01` JSON, `0x02` texto)
    - `varint`: tamanho original em bytes
 
-2. **Dicionário** *(presente nos modos `0x01` e `0x02`)*
-   - `varint`: quantidade de entradas no dicionário
+2. **Dicionário** *(modos `0x01` e `0x02`)*
+   - `varint`: quantidade de entradas
    - Para cada entrada: `varint(tamanho_em_bytes)` + bytes UTF-8 do token
-   - Somente tokens com **economia líquida positiva** entram no dicionário. Os tokens são ordenados por frequência para que os 128 mais usados recebam referências curtas de 1 byte.
+   - Somente tokens com economia líquida positiva entram no dicionário. Os 128 mais frequentes usam referência curta de 1 byte.
 
-3. **Fluxo codificado** *(presente nos modos `0x01` e `0x02`)*
+3. **Fluxo codificado** *(modos `0x01` e `0x02`)*
    - `varint`: quantidade total de tokens a reconstruir
-   - Sequência de *opcodes* alinhados em byte:
+   - Opcodes alinhados em byte:
 
 | Opcode / Faixa | Tamanho | Significado |
 | --- | --- | --- |
@@ -94,47 +141,7 @@ O codec implementado em `src/compression/losslessCodec.ts` gera um fluxo binári
 | `0xE1` | 1 byte + varint + varint | Referência de sequência anterior (`distância`, `comprimento`), janela de `4.096` tokens |
 | `0xE2` | 1 byte + varint | Referência grande de dicionário (índices `>= 16.512`) |
 
-As referências de sequência (`0xE1`) só são emitidas quando o custo codificado (`1 + varint(distância) + varint(comprimento)`) é estritamente menor do que emitir os tokens individualmente. Durante a decodificação, cada token é copiado sequencialmente, garantindo reconstrução exata inclusive em cópias sobrepostas (*overlapping matches*).
-
----
-
-## Estrutura do projeto
-
-```text
-├── index.html                        # Metadados, título e fontes (Plus Jakarta Sans / IBM Plex Mono)
-├── package.json                      # Dependências e scripts Vite / TypeScript
-├── vite.config.ts                    # Configuração do Vite e Tailwind CSS v4
-└── src/
-    ├── main.tsx                      # Ponto de entrada React
-    ├── index.css                     # Estilos globais, fontes e regras base
-    ├── App.tsx                       # Fluxo principal: entrada, upload, drag & drop, pipeline e estado vazio
-    ├── compression/
-    │   ├── losslessCodec.ts          # Tokenizadores lossless, dicionário otimizado, encoder e decoder CLD1
-    │   └── gzipAndHash.ts            # SHA-256 (Web Crypto), bytesEqual e gzip via CompressionStream
-    ├── components/
-    │   ├── MetricsSection.tsx        # Veredito SHA-256, cartões de métricas, barras proporcionais, tabela e downloads
-    │   └── DictionaryInspector.tsx   # Decomposição binária, tabela do dicionário e prévia do restaurado
-    ├── types/
-    │   └── workbench.ts              # Tipos TypeScript para resultados de compressão, gzip e descompressão
-    └── utils/
-        └── format.ts                 # Formatação pt-BR (bytes, ms, %, razão, prévia de tokens) e download local
-```
-
----
-
-## Tecnologias e requisitos
-
-- **Interface:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
-- **Build:** Vite 8
-- **APIs nativas do navegador utilizadas:**
-  - `Web Crypto API` (`crypto.subtle.digest`) para SHA-256
-  - `CompressionStream` / `DecompressionStream` para comparação com `gzip`
-  - `TextEncoder` / `TextDecoder` com modo estrito (`fatal: true`) para validação UTF-8
-  - `Blob` e `URL.createObjectURL` para download dos arquivos
-
-### Compatibilidade de navegadores
-
-Funciona em versões modernas do Chrome, Edge, Firefox e Safari. A comparação com `gzip` requer suporte a `CompressionStream('gzip')` (e o app continua funcionando normalmente caso esse recurso não esteja disponível no ambiente).
+Fidelidade garantida no modo JSON/texto: preservação exata de espaços em branco, indentação, `\n`/`\r\n`, ordem de chaves, chaves duplicadas, formatação numérica literal (`1.00`, `-0`, `1e+5`), escapes Unicode e emojis.
 
 ---
 
@@ -142,7 +149,8 @@ Funciona em versões modernas do Chrome, Edge, Firefox e Safari. A comparação 
 
 ### Pré-requisitos
 
-- Node.js 20+ (ou superior compatível com Vite 8)
+- Node.js 20+ (ou compatível com Vite 8)
+- Bun (para rodar `bun test`)
 
 ### Instalação e desenvolvimento
 
@@ -151,7 +159,7 @@ npm install
 npm run dev
 ```
 
-A aplicação ficará disponível em `http://localhost:3000`.
+A aplicação de demonstração ficará disponível em `http://localhost:3000`.
 
 ### Scripts disponíveis
 
@@ -159,14 +167,25 @@ A aplicação ficará disponível em `http://localhost:3000`.
 | --- | --- |
 | `npm run dev` | Inicia o servidor de desenvolvimento Vite na porta `3000` |
 | `npm run build` | Gera a build de produção em `dist/` |
-| `npm run preview` | Serve localmente a build de produção para inspeção |
+| `npm run preview` | Serve localmente a build de produção |
 | `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` |
-| `npm run clean` | Remove os diretórios/artefatos de build (`dist` e `server.js`) |
+| `npm run clean` | Remove o diretório de build (`dist`) |
+| `bun test` | Executa a suíte de testes do núcleo e segurança em `src/core/core.test.ts` |
 
 ---
 
-## Nota sobre arquitetura de segurança e privacidade
+## Segurança e privacidade
 
-- Nenhum texto colado ou arquivo enviado sai do navegador do usuário.
-- Não há telemetria, analytics, banco de dados externo nem armazenamento persistente em servidor.
-- Todos os downloads são gerados localmente em memória via `Blob` e revogados automaticamente após o clique.
+- **Sem egress externo:** nenhum link externo em `index.html`; sem chamadas de rede com dados do usuário.
+- **Contenção contra OOM e *decompression bombs*:** `decodeLossless` valida estritamente `CODEC_LIMITS` (`MAX_DECODED_BYTES = 64 MiB`, `MAX_DICT_ENTRIES = 65.536`, `MAX_TOKEN_BYTES = 1 MiB`, `MAX_TOTAL_TOKENS = 2.000.000`, `MAX_SEQ_LEN = 65.536`, `MAX_VARINT_BYTES = 5`, `MAX_SEQ_WINDOW = 4.096`), varint canônico, `modeByte` estrito, `totalOutputBytes === expectedLength` e ausência de bytes excedentes (`reader.remaining === 0`).
+- **Medição UTF-8 exata sem alocação desnecessária:** `measureUtf8Bytes` calcula bytes UTF-8 reais (com paridade de substitutos isolados com `TextEncoder`) e rejeita entradas acima do teto antes de alocar buffers.
+- **Uploads e streams:** `src/App.tsx` rejeita arquivos acima de `MAX_UPLOAD_BYTES = 32 MiB` antes de `file.arrayBuffer()`, e `readAllStreamBytes` cancela streams gzip caso excedam `maxBytes`.
+- **Downloads locais:** `sanitizeFilename()` limpa nomes de arquivo e `URL.createObjectURL` é revogado após o download e em `pagehide`.
+
+### CSP recomendada para host estático (cabeçalho HTTP)
+
+```http
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none';
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+```

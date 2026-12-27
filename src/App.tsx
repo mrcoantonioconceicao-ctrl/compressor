@@ -9,13 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import {
-  bytesEqual,
-  compressGzip,
-  decompressGzip,
-  sha256Hex,
-  supportsGzipStream,
-} from './compression/gzipAndHash';
-import { decodeLossless, encodeLossless, isCljsonFormat } from './compression/losslessCodec';
+  CODEC_LIMITS,
+  comprimir,
+  descomprimir,
+  isCljsonFormat,
+} from './core';
 import { DictionaryInspector } from './components/DictionaryInspector';
 import { MetricsSection } from './components/MetricsSection';
 import type {
@@ -23,7 +21,15 @@ import type {
   GzipComparisonResult,
   StandaloneDecompressResult,
 } from './types/workbench';
-import { downloadBytes, formatExactBytes, formatMs } from './utils/format';
+import {
+  downloadBytes,
+  formatBytes,
+  formatExactBytes,
+  formatMs,
+  measureUtf8Bytes,
+} from './utils/format';
+
+const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; // 32 MiB
 
 const textEncoder = new TextEncoder();
 const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
@@ -44,11 +50,17 @@ export default function App() {
 
   const inputStats = useMemo(() => {
     if (rawUploadedBytes) {
-      return { bytes: rawUploadedBytes.byteLength, chars: inputText.length };
+      return {
+        bytes: rawUploadedBytes.byteLength,
+        chars: inputText.length,
+        exceedsLimit: rawUploadedBytes.byteLength > CODEC_LIMITS.MAX_DECODED_BYTES,
+      };
     }
+    const measured = measureUtf8Bytes(inputText, CODEC_LIMITS.MAX_DECODED_BYTES);
     return {
-      bytes: textEncoder.encode(inputText).byteLength,
+      bytes: measured.bytes,
       chars: inputText.length,
+      exceedsLimit: measured.exceeded,
     };
   }, [inputText, rawUploadedBytes]);
 
@@ -59,51 +71,35 @@ export default function App() {
       setStandaloneDecompress(null);
 
       try {
-        // Run custom lossless codec + round-trip decode
-        const encoded = encodeLossless(bytesToCompress);
-        const decoded = decodeLossless(encoded.bytes);
+        const outcome = await comprimir(bytesToCompress, { compararGzip: true });
 
-        const [origHash, restHash] = await Promise.all([
-          sha256Hex(bytesToCompress),
-          sha256Hex(decoded.bytes),
-        ]);
-        const identical = origHash === restHash && bytesEqual(bytesToCompress, decoded.bytes);
+        const restoredBytes = outcome.roundTripOk
+          ? bytesToCompress
+          : (await descomprimir(outcome.bytes)).bytes;
 
         let restoredText: string | null = null;
         try {
-          restoredText = textDecoderStrict.decode(decoded.bytes);
+          restoredText = textDecoderStrict.decode(restoredBytes);
         } catch {
           restoredText = null;
         }
 
-        // Run browser-native gzip comparison via CompressionStream
-        let gzip: GzipComparisonResult;
-        if (!supportsGzipStream()) {
-          gzip = {
-            supported: false,
-            error: 'Este navegador não disponibiliza CompressionStream/DecompressionStream.',
-          };
-        } else {
-          try {
-            const gzEnc = await compressGzip(bytesToCompress);
-            const gzDec = await decompressGzip(gzEnc.bytes);
-            const gzHash = await sha256Hex(gzDec.bytes);
-            gzip = {
+        const gzip: GzipComparisonResult = outcome.gzip?.suportado
+          ? {
               supported: true,
-              bytes: gzEnc.bytes,
-              compressedBytes: gzEnc.bytes.byteLength,
-              compressTimeMs: gzEnc.timeMs,
-              decompressTimeMs: gzDec.timeMs,
-              sha256Restored: gzHash,
-              identical: gzHash === origHash && bytesEqual(bytesToCompress, gzDec.bytes),
-            };
-          } catch (err) {
-            gzip = {
+              bytes: outcome.gzip.bytes,
+              compressedBytes: outcome.gzip.tamanhoComprimido,
+              compressTimeMs: outcome.gzip.tempoCompressaoMs,
+              decompressTimeMs: outcome.gzip.tempoDescompressaoMs,
+              sha256Restored: outcome.gzip.sha256Restaurado,
+              identical: outcome.gzip.roundTripOk,
+            }
+          : {
               supported: false,
-              error: err instanceof Error ? err.message : 'Falha ao executar gzip no navegador.',
+              error:
+                outcome.gzip?.erro ??
+                'Este ambiente não disponibiliza CompressionStream/DecompressionStream.',
             };
-          }
-        }
 
         const now = new Date();
         const executedAt = now.toLocaleTimeString('pt-BR', {
@@ -116,14 +112,14 @@ export default function App() {
           sourceName: label,
           originalBytes: bytesToCompress,
           originalText: textVersion,
-          compressedBytes: encoded.bytes,
-          restoredBytes: decoded.bytes,
+          compressedBytes: outcome.bytes,
+          restoredBytes,
           restoredText,
-          encodeStats: encoded.stats,
-          decodeTimeMs: decoded.timeMs,
-          sha256Original: origHash,
-          sha256Restored: restHash,
-          isIdentical: identical,
+          encodeStats: outcome.stats,
+          decodeTimeMs: outcome.tempoDescompressaoMs,
+          sha256Original: outcome.sha256,
+          sha256Restored: outcome.sha256Restaurado,
+          isIdentical: outcome.roundTripOk,
           gzip,
           executedAt,
         });
@@ -145,7 +141,27 @@ export default function App() {
       setErrorMessage('Cole um texto ou envie um arquivo JSON/texto antes de comprimir.');
       return;
     }
-    const bytes = rawUploadedBytes ?? textEncoder.encode(inputText);
+
+    if (rawUploadedBytes) {
+      if (rawUploadedBytes.byteLength > CODEC_LIMITS.MAX_DECODED_BYTES) {
+        setErrorMessage(
+          `A entrada (${formatBytes(rawUploadedBytes.byteLength)}) excede o limite máximo permitido de ${formatBytes(CODEC_LIMITS.MAX_DECODED_BYTES)}.`
+        );
+        return;
+      }
+      await runCompressionPipeline(rawUploadedBytes, sourceName || 'entrada.txt', inputText);
+      return;
+    }
+
+    const measured = measureUtf8Bytes(inputText, CODEC_LIMITS.MAX_DECODED_BYTES);
+    if (measured.exceeded) {
+      setErrorMessage(
+        `A entrada excede o limite máximo permitido de ${formatBytes(CODEC_LIMITS.MAX_DECODED_BYTES)} em bytes UTF-8.`
+      );
+      return;
+    }
+
+    const bytes = textEncoder.encode(inputText);
     await runCompressionPipeline(bytes, sourceName || 'entrada.txt', inputText);
   };
 
@@ -162,32 +178,32 @@ export default function App() {
     setErrorMessage(null);
     setStandaloneDecompress(null);
 
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setErrorMessage(
+        `Arquivo muito grande (${formatBytes(file.size)}). O limite máximo para upload local é ${formatBytes(MAX_UPLOAD_BYTES)}.`
+      );
+      return;
+    }
+
     try {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
 
       // If the user drops or uploads a .cljson file, decompress it automatically
       if (isCljsonFormat(bytes)) {
-        const decoded = decodeLossless(bytes);
-        const hash = await sha256Hex(decoded.bytes);
-        let decodedText: string | null = null;
-        try {
-          decodedText = textDecoderStrict.decode(decoded.bytes);
-        } catch {
-          decodedText = null;
-        }
+        const decoded = await descomprimir(bytes);
         setStandaloneDecompress({
           fileName: file.name,
-          compressedSize: bytes.byteLength,
+          compressedSize: decoded.tamanhoComprimido,
           restoredBytes: decoded.bytes,
-          restoredText: decodedText,
-          restoredSha256: hash,
-          mode: decoded.mode,
-          dictionaryCount: decoded.dictionaryCount,
-          dictRefCount: decoded.dictRefCount,
-          seqRefCount: decoded.seqRefCount,
-          literalCount: decoded.literalCount,
-          decodeTimeMs: decoded.timeMs,
+          restoredText: decoded.texto,
+          restoredSha256: decoded.sha256,
+          mode: decoded.modo,
+          dictionaryCount: decoded.dicionarioEntradas,
+          dictRefCount: decoded.refDicionario,
+          seqRefCount: decoded.refSequencia,
+          literalCount: decoded.literais,
+          decodeTimeMs: decoded.tempoDescompressaoMs,
         });
         return;
       }
@@ -215,28 +231,29 @@ export default function App() {
 
   const handleDecompressUpload = async (file: File) => {
     setErrorMessage(null);
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setErrorMessage(
+        `Arquivo .cljson muito grande (${formatBytes(file.size)}). O limite máximo para abertura local é ${formatBytes(MAX_UPLOAD_BYTES)}.`
+      );
+      return;
+    }
+
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const decoded = decodeLossless(bytes);
-      const hash = await sha256Hex(decoded.bytes);
-      let decodedText: string | null = null;
-      try {
-        decodedText = textDecoderStrict.decode(decoded.bytes);
-      } catch {
-        decodedText = null;
-      }
+      const decoded = await descomprimir(bytes);
       setStandaloneDecompress({
         fileName: file.name,
-        compressedSize: bytes.byteLength,
+        compressedSize: decoded.tamanhoComprimido,
         restoredBytes: decoded.bytes,
-        restoredText: decodedText,
-        restoredSha256: hash,
-        mode: decoded.mode,
-        dictionaryCount: decoded.dictionaryCount,
-        dictRefCount: decoded.dictRefCount,
-        seqRefCount: decoded.seqRefCount,
-        literalCount: decoded.literalCount,
-        decodeTimeMs: decoded.timeMs,
+        restoredText: decoded.texto,
+        restoredSha256: decoded.sha256,
+        mode: decoded.modo,
+        dictionaryCount: decoded.dicionarioEntradas,
+        dictRefCount: decoded.refDicionario,
+        seqRefCount: decoded.refSequencia,
+        literalCount: decoded.literais,
+        decodeTimeMs: decoded.tempoDescompressaoMs,
       });
     } catch (err) {
       setErrorMessage(
@@ -331,7 +348,11 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#475467]">
               <span className="font-medium text-[#101828]">{sourceName}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatExactBytes(inputStats.bytes)}</span>
+              <span className="font-mono tabular-nums">
+                {inputStats.exceedsLimit
+                  ? `> ${formatExactBytes(CODEC_LIMITS.MAX_DECODED_BYTES)}`
+                  : formatExactBytes(inputStats.bytes)}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {inputStats.chars.toLocaleString('pt-BR')} caracteres
@@ -546,8 +567,8 @@ export default function App() {
       <footer className="mt-16 border-t border-[#E4E7EC] bg-white">
         <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-2 px-6 py-6 text-xs text-[#667085] sm:flex-row sm:items-center">
           <span>
-            Compressor Lossless · voltado para texto e JSON repetitivo (não destinado a vídeo,
-            áudio ou imagens já comprimidas).
+            Compressor Lossless · arquivos já comprimidos (JPEG, PNG, MP4, ZIP) não encolhem e
+            entradas pequenas ou pouco repetitivas podem crescer.
           </span>
           <span>Processamento 100% local via Web Crypto e CompressionStream</span>
         </div>

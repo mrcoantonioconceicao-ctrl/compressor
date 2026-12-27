@@ -14,6 +14,8 @@ export function formatExactBytes(bytes: number): string {
   return `${bytes.toLocaleString('pt-BR')} bytes`;
 }
 
+export { measureUtf8Bytes } from '../core/hash';
+
 export function formatMs(ms: number): string {
   if (ms < 0.01) return '< 0,01 ms';
   return `${ms.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ms`;
@@ -51,16 +53,49 @@ export function formatTokenPreview(token: string): string {
     .replace(/\t/g, '\\t');
 }
 
-export function downloadBytes(bytes: Uint8Array, filename: string, mimeType = 'application/octet-stream'): void {
+export function sanitizeFilename(filename: string): string {
+  // Remove ASCII control characters (0x00-0x1F, 0x7F) and path separators/reserved characters
+  const cleaned = filename
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\\/]/g, '_')
+    .replace(/[:*?"<>|]/g, '_')
+    .replace(/\.\.+/g, '.')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .slice(0, 120);
+
+  return cleaned.length > 0 ? cleaned : 'arquivo';
+}
+
+export function downloadBytes(
+  bytes: Uint8Array,
+  filename: string,
+  mimeType = 'application/octet-stream'
+): void {
+  const safeName = sanitizeFilename(filename);
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy.buffer], { type: mimeType });
   const url = URL.createObjectURL(blob);
+  let revoked = false;
+  const revoke = () => {
+    if (revoked) return;
+    revoked = true;
+    URL.revokeObjectURL(url);
+    window.removeEventListener('pagehide', revoke);
+  };
+
+  window.addEventListener('pagehide', revoke, { once: true });
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  a.download = safeName;
+  a.rel = 'noopener';
+  try {
+    document.body.appendChild(a);
+    a.click();
+  } finally {
+    if (a.parentNode) {
+      a.parentNode.removeChild(a);
+    }
+    setTimeout(revoke, 250);
+  }
 }

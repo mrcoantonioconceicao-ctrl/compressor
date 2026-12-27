@@ -41,6 +41,27 @@ export interface DecodeResult {
   timeMs: number;
 }
 
+export const CODEC_LIMITS = Object.freeze({
+  MAX_DECODED_BYTES: 64 * 1024 * 1024, // 64 MiB
+  MAX_DICT_ENTRIES: 65_536,
+  MAX_TOKEN_BYTES: 1 * 1024 * 1024, // 1 MiB
+  MAX_TOTAL_TOKENS: 2_000_000,
+  MAX_SEQ_LEN: 65_536,
+  MAX_VARINT_BYTES: 5,
+  MAX_SEQ_WINDOW: 4096,
+});
+
+export class CodecSecurityError extends Error {
+  public readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'CodecSecurityError';
+    this.code = code;
+    Object.setPrototypeOf(this, CodecSecurityError.prototype);
+  }
+}
+
 const MAGIC = new Uint8Array([0x43, 0x4c, 0x44, 0x31]); // "CLD1"
 const FORMAT_VERSION = 1;
 const MODE_RAW = 0x00;
@@ -54,7 +75,7 @@ const OP_LONG_LITERAL = 0xe0;
 const OP_SEQ_REF = 0xe1;
 const OP_LARGE_DICT_REF = 0xe2;
 
-const SEQ_WINDOW = 4096;
+const SEQ_WINDOW = CODEC_LIMITS.MAX_SEQ_WINDOW;
 const SEQ_MAX_CANDIDATES = 12;
 const SEQ_MIN_LEN = 3;
 
@@ -96,8 +117,11 @@ class ByteWriter {
   }
 
   writeVarint(value: number): void {
+    if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+      throw new CodecSecurityError('VARINT_OUT_OF_RANGE', 'Valor varint fora do intervalo uint32.');
+    }
     let v = value >>> 0;
-    this.ensure(5);
+    this.ensure(CODEC_LIMITS.MAX_VARINT_BYTES);
     while (v >= 0x80) {
       this.buf[this.len++] = (v & 0x7f) | 0x80;
       v >>>= 7;
@@ -125,14 +149,14 @@ class ByteReader {
 
   readByte(): number {
     if (this.offset >= this.buf.length) {
-      throw new Error('Fim inesperado do fluxo comprimido.');
+      throw new CodecSecurityError('TRUNCATED_INPUT', 'Fim inesperado do fluxo comprimido.');
     }
     return this.buf[this.offset++];
   }
 
   readSlice(length: number): Uint8Array {
-    if (length < 0 || this.offset + length > this.buf.length) {
-      throw new Error('Dados truncados no arquivo comprimido.');
+    if (!Number.isInteger(length) || length < 0 || length > this.remaining) {
+      throw new CodecSecurityError('TRUNCATED_INPUT', 'Dados truncados no arquivo comprimido.');
     }
     const view = this.buf.subarray(this.offset, this.offset + length);
     this.offset += length;
@@ -142,15 +166,26 @@ class ByteReader {
   readVarint(): number {
     let result = 0;
     let shift = 0;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < CODEC_LIMITS.MAX_VARINT_BYTES; i++) {
       const byte = this.readByte();
+      if (i === CODEC_LIMITS.MAX_VARINT_BYTES - 1) {
+        if ((byte & 0x80) !== 0) {
+          throw new CodecSecurityError('VARINT_OVERFLOW', 'Varint excede o limite de 5 bytes.');
+        }
+        if ((byte & 0xf0) !== 0) {
+          throw new CodecSecurityError('VARINT_OVERFLOW', 'Varint excede o limite de 32 bits sem sinal.');
+        }
+      }
+      if ((byte & 0x80) === 0 && i > 0 && byte === 0) {
+        throw new CodecSecurityError('VARINT_NON_CANONICAL', 'Varint não-canônico detectado (zeros à esquerda).');
+      }
       result |= (byte & 0x7f) << shift;
       if ((byte & 0x80) === 0) {
         return result >>> 0;
       }
       shift += 7;
     }
-    throw new Error('Valor varint inválido no arquivo comprimido.');
+    throw new CodecSecurityError('VARINT_INVALID', 'Valor varint inválido no arquivo comprimido.');
   }
 }
 
@@ -391,11 +426,43 @@ export function isCljsonFormat(bytes: Uint8Array): boolean {
   );
 }
 
+function splitTokenUtf8Safe(token: string, maxBytes: number): string[] {
+  const fullBytes = textEncoder.encode(token);
+  if (fullBytes.length <= maxBytes) return [token];
+  const parts: string[] = [];
+  let start = 0;
+  let byteCount = 0;
+  let i = 0;
+  while (i < token.length) {
+    const code = token.codePointAt(i)!;
+    const charLen = code > 0xffff ? 2 : 1;
+    const utf8Len = code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+    if (byteCount + utf8Len > maxBytes && i > start) {
+      parts.push(token.slice(start, i));
+      start = i;
+      byteCount = 0;
+    }
+    byteCount += utf8Len;
+    i += charLen;
+  }
+  if (start < token.length) {
+    parts.push(token.slice(start));
+  }
+  return parts;
+}
+
 /**
  * Compresses arbitrary bytes with our lossless dictionary + token-sequence
  * reference format (CLD1). Preserves every single bit identically.
  */
 export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
+  if (originalBytes.byteLength > CODEC_LIMITS.MAX_DECODED_BYTES) {
+    throw new CodecSecurityError(
+      'INPUT_LIMIT_EXCEEDED',
+      `Entrada excede o limite máximo permitido (${CODEC_LIMITS.MAX_DECODED_BYTES} bytes).`
+    );
+  }
+
   const startTime = performance.now();
 
   let text: string | null = null;
@@ -417,8 +484,7 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
     text = null;
   }
 
-  // Fallback for non-UTF-8 binary content: store raw bytes losslessly
-  if (text === null) {
+  const encodeRawFallback = (): EncodeResult => {
     const writer = new ByteWriter(6 + originalBytes.length);
     writer.writeBytes(MAGIC);
     writer.writeByte(FORMAT_VERSION);
@@ -445,10 +511,35 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
         timeMs: performance.now() - startTime,
       },
     };
+  };
+
+  // Fallback for non-UTF-8 binary content: store raw bytes losslessly
+  if (text === null) {
+    return encodeRawFallback();
   }
 
   const mode = detectMode(text);
-  const tokens = mode === 'json' ? tokenizeJsonLossless(text) : tokenizeTextLossless(text);
+  const rawTokens = mode === 'json' ? tokenizeJsonLossless(text) : tokenizeTextLossless(text);
+
+  // Enforce MAX_TOKEN_BYTES safely without losing a single character or splitting surrogate pairs
+  const tokens: string[] = [];
+  for (let i = 0; i < rawTokens.length; i++) {
+    const tok = rawTokens[i];
+    if (tok.length === 0) continue;
+    // Fast check: worst-case UTF-8 expansion for UTF-16 code unit is 3 bytes
+    if (tok.length * 3 <= CODEC_LIMITS.MAX_TOKEN_BYTES) {
+      tokens.push(tok);
+    } else {
+      const parts = splitTokenUtf8Safe(tok, CODEC_LIMITS.MAX_TOKEN_BYTES);
+      for (let p = 0; p < parts.length; p++) {
+        tokens.push(parts[p]);
+      }
+    }
+  }
+
+  if (tokens.length > CODEC_LIMITS.MAX_TOTAL_TOKENS) {
+    return encodeRawFallback();
+  }
 
   // Count token frequencies and pre-encode UTF-8 byte lengths
   const freqMap = new Map<string, { count: number; bytes: Uint8Array }>();
@@ -471,7 +562,9 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
   }
   const candidates: Candidate[] = [];
   for (const [token, info] of freqMap) {
-    if (info.count < 2 || info.bytes.length === 0) continue;
+    if (info.count < 2 || info.bytes.length === 0 || info.bytes.length > CODEC_LIMITS.MAX_TOKEN_BYTES) {
+      continue;
+    }
     const inlineTotal = info.count * inlineLiteralByteSize(info.bytes.length);
     const dictCostBest = varintSize(info.bytes.length) + info.bytes.length + info.count * 1;
     if (inlineTotal > dictCostBest) {
@@ -492,7 +585,7 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
 
   // Final pass: prune any entry whose true assigned ref size no longer yields positive savings
   const dictEntries: Candidate[] = [];
-  for (let i = 0; i < candidates.length; i++) {
+  for (let i = 0; i < candidates.length && dictEntries.length < CODEC_LIMITS.MAX_DICT_ENTRIES; i++) {
     const c = candidates[i];
     const nextId = dictEntries.length;
     const refSize = dictRefByteSize(nextId);
@@ -605,10 +698,10 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
           const dist = idx - prevPos;
           if (dist <= 0 || dist > SEQ_WINDOW) continue;
 
-          // Match as many consecutive tokens as identical
+          // Match as many consecutive tokens as identical (capped at MAX_SEQ_LEN)
           let matchLen = 0;
           let sumCost = 0;
-          const maxCheck = tokens.length - idx;
+          const maxCheck = Math.min(tokens.length - idx, CODEC_LIMITS.MAX_SEQ_LEN);
           while (matchLen < maxCheck && tokenSyms[prevPos + matchLen] === tokenSyms[idx + matchLen]) {
             sumCost += tokenCost[idx + matchLen];
             matchLen++;
@@ -700,27 +793,50 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
 }
 
 /**
- * Decompresses a CLD1 byte stream back into the exact original bytes.
+ * Decompresses a CLD1 byte stream back into the exact original bytes,
+ * strictly enforcing CODEC_LIMITS to prevent decompression bombs and OOM.
  */
 export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
   const startTime = performance.now();
 
   if (!isCljsonFormat(compressedBytes)) {
-    throw new Error('Formato inválido: cabeçalho CLD1 não encontrado.');
+    throw new CodecSecurityError('INVALID_MAGIC', 'Formato inválido: cabeçalho CLD1 não encontrado.');
   }
 
   const reader = new ByteReader(compressedBytes);
   reader.readSlice(4); // MAGIC
   const version = reader.readByte();
   if (version !== FORMAT_VERSION) {
-    throw new Error(`Versão não suportada: ${version}.`);
+    throw new CodecSecurityError('UNSUPPORTED_VERSION', `Versão não suportada: ${version}.`);
   }
 
   const modeByte = reader.readByte();
+  if (modeByte !== MODE_RAW && modeByte !== MODE_JSON && modeByte !== MODE_TEXT) {
+    throw new CodecSecurityError(
+      'INVALID_MODE',
+      `Modo de compressão inválido: 0x${modeByte.toString(16).padStart(2, '0')}.`
+    );
+  }
+
   const expectedLength = reader.readVarint();
+  if (expectedLength > CODEC_LIMITS.MAX_DECODED_BYTES) {
+    throw new CodecSecurityError(
+      'OUTPUT_LIMIT_EXCEEDED',
+      `Tamanho declarado (${expectedLength} bytes) excede o limite máximo permitido (${CODEC_LIMITS.MAX_DECODED_BYTES} bytes).`
+    );
+  }
 
   if (modeByte === MODE_RAW) {
+    if (expectedLength !== reader.remaining) {
+      throw new CodecSecurityError(
+        expectedLength > reader.remaining ? 'TRUNCATED_INPUT' : 'TRAILING_BYTES',
+        'Tamanho declarado em modo bruto não corresponde ao restante do arquivo.'
+      );
+    }
     const raw = reader.readSlice(expectedLength).slice();
+    if (reader.remaining !== 0) {
+      throw new CodecSecurityError('TRAILING_BYTES', 'Bytes excedentes inesperados ao final do arquivo.');
+    }
     return {
       bytes: raw,
       mode: 'raw',
@@ -735,13 +851,46 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
   const mode: CodecMode = modeByte === MODE_JSON ? 'json' : 'text';
 
   const dictCount = reader.readVarint();
+  if (dictCount > CODEC_LIMITS.MAX_DICT_ENTRIES) {
+    throw new CodecSecurityError(
+      'DICT_LIMIT_EXCEEDED',
+      `Quantidade de entradas no dicionário (${dictCount}) excede o limite máximo permitido (${CODEC_LIMITS.MAX_DICT_ENTRIES}).`
+    );
+  }
+  if (dictCount > reader.remaining) {
+    throw new CodecSecurityError(
+      'TRUNCATED_INPUT',
+      'Dicionário truncado: número de entradas excede os bytes disponíveis.'
+    );
+  }
+
   const dict: Uint8Array[] = new Array(dictCount);
   for (let i = 0; i < dictCount; i++) {
     const entryLen = reader.readVarint();
+    if (entryLen === 0 || entryLen > CODEC_LIMITS.MAX_TOKEN_BYTES) {
+      throw new CodecSecurityError(
+        'INVALID_DICT_ENTRY',
+        `Tamanho de entrada do dicionário fora dos limites permitidos (${entryLen} bytes).`
+      );
+    }
     dict[i] = reader.readSlice(entryLen);
   }
 
   const totalTokens = reader.readVarint();
+  if (totalTokens > CODEC_LIMITS.MAX_TOTAL_TOKENS) {
+    throw new CodecSecurityError(
+      'TOKEN_LIMIT_EXCEEDED',
+      `Quantidade de tokens declarada (${totalTokens}) excede o limite máximo permitido (${CODEC_LIMITS.MAX_TOTAL_TOKENS}).`
+    );
+  }
+  if (totalTokens > expectedLength) {
+    throw new CodecSecurityError(
+      'INVALID_TOKEN_COUNT',
+      'Quantidade de tokens declarada é inconsistente com o tamanho original esperado.'
+    );
+  }
+
+  const maxOutputBytes = expectedLength;
   const emitted: Uint8Array[] = [];
   let totalOutputBytes = 0;
   let dictRefCount = 0;
@@ -752,27 +901,49 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
     const op = reader.readByte();
 
     if (op <= MAX_SHORT_DICT_ID) {
+      if (op >= dict.length) {
+        throw new CodecSecurityError('INVALID_DICT_REF', `Referência de dicionário inválida: ${op}.`);
+      }
       const entry = dict[op];
-      if (!entry) throw new Error(`Referência de dicionário inválida: ${op}.`);
+      if (totalOutputBytes + entry.length > maxOutputBytes) {
+        throw new CodecSecurityError('OUTPUT_LIMIT_EXCEEDED', 'Saída descomprimida excede o tamanho declarado.');
+      }
       emitted.push(entry);
       totalOutputBytes += entry.length;
       dictRefCount++;
     } else if (op <= 0xbf) {
       const next = reader.readByte();
       const id = 128 + (((op & 0x3f) << 8) | next);
+      if (id >= dict.length) {
+        throw new CodecSecurityError('INVALID_DICT_REF', `Referência estendida inválida: ${id}.`);
+      }
       const entry = dict[id];
-      if (!entry) throw new Error(`Referência estendida inválida: ${id}.`);
+      if (totalOutputBytes + entry.length > maxOutputBytes) {
+        throw new CodecSecurityError('OUTPUT_LIMIT_EXCEEDED', 'Saída descomprimida excede o tamanho declarado.');
+      }
       emitted.push(entry);
       totalOutputBytes += entry.length;
       dictRefCount++;
     } else if (op <= 0xdf) {
       const len = (op & 0x1f) + 1;
+      if (totalOutputBytes + len > maxOutputBytes) {
+        throw new CodecSecurityError('OUTPUT_LIMIT_EXCEEDED', 'Saída descomprimida excede o tamanho declarado.');
+      }
       const slice = reader.readSlice(len);
       emitted.push(slice);
       totalOutputBytes += slice.length;
       literalCount++;
     } else if (op === OP_LONG_LITERAL) {
       const len = reader.readVarint();
+      if (len === 0 || len > CODEC_LIMITS.MAX_TOKEN_BYTES) {
+        throw new CodecSecurityError(
+          'INVALID_LITERAL_LEN',
+          `Tamanho de literal longo fora dos limites permitidos (${len} bytes).`
+        );
+      }
+      if (totalOutputBytes + len > maxOutputBytes) {
+        throw new CodecSecurityError('OUTPUT_LIMIT_EXCEEDED', 'Saída descomprimida excede o tamanho declarado.');
+      }
       const slice = reader.readSlice(len);
       emitted.push(slice);
       totalOutputBytes += slice.length;
@@ -780,31 +951,69 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
     } else if (op === OP_SEQ_REF) {
       const dist = reader.readVarint();
       const len = reader.readVarint();
-      if (dist === 0 || dist > emitted.length) {
-        throw new Error(`Distância de referência de sequência inválida: ${dist}.`);
+      if (dist === 0 || dist > emitted.length || dist > CODEC_LIMITS.MAX_SEQ_WINDOW) {
+        throw new CodecSecurityError(
+          'INVALID_SEQUENCE_REF',
+          `Distância de referência de sequência inválida: ${dist}.`
+        );
+      }
+      if (len === 0 || len > CODEC_LIMITS.MAX_SEQ_LEN) {
+        throw new CodecSecurityError(
+          'INVALID_SEQUENCE_LEN',
+          `Comprimento de referência de sequência fora dos limites permitidos: ${len}.`
+        );
+      }
+      if (emitted.length + len > totalTokens) {
+        throw new CodecSecurityError(
+          'TOKEN_LIMIT_EXCEEDED',
+          'Referência de sequência excede a quantidade total de tokens declarada.'
+        );
       }
       const startPos = emitted.length - dist;
       for (let k = 0; k < len; k++) {
         const refToken = emitted[startPos + k];
-        if (!refToken) throw new Error('Índice fora dos limites na cópia de sequência.');
+        if (!refToken) {
+          throw new CodecSecurityError(
+            'INVALID_SEQUENCE_REF',
+            'Índice fora dos limites na cópia de sequência.'
+          );
+        }
+        if (totalOutputBytes + refToken.length > maxOutputBytes) {
+          throw new CodecSecurityError(
+            'OUTPUT_LIMIT_EXCEEDED',
+            'Saída descomprimida excede o tamanho declarado durante cópia de sequência.'
+          );
+        }
         emitted.push(refToken);
         totalOutputBytes += refToken.length;
       }
       seqRefCount++;
     } else if (op === OP_LARGE_DICT_REF) {
       const id = reader.readVarint();
+      if (id <= MAX_EXT_DICT_ID || id >= dict.length) {
+        throw new CodecSecurityError('INVALID_DICT_REF', `Referência grande inválida: ${id}.`);
+      }
       const entry = dict[id];
-      if (!entry) throw new Error(`Referência grande inválida: ${id}.`);
+      if (totalOutputBytes + entry.length > maxOutputBytes) {
+        throw new CodecSecurityError('OUTPUT_LIMIT_EXCEEDED', 'Saída descomprimida excede o tamanho declarado.');
+      }
       emitted.push(entry);
       totalOutputBytes += entry.length;
       dictRefCount++;
     } else {
-      throw new Error(`Opcode desconhecido: 0x${op.toString(16)}.`);
+      throw new CodecSecurityError('UNKNOWN_OPCODE', `Opcode desconhecido: 0x${op.toString(16)}.`);
     }
   }
 
   if (reader.remaining !== 0) {
-    throw new Error('Bytes excedentes inesperados ao final do arquivo.');
+    throw new CodecSecurityError('TRAILING_BYTES', 'Bytes excedentes inesperados ao final do arquivo.');
+  }
+
+  if (totalOutputBytes !== expectedLength) {
+    throw new CodecSecurityError(
+      'LENGTH_MISMATCH',
+      `Tamanho descomprimido (${totalOutputBytes} bytes) diverge do tamanho declarado (${expectedLength} bytes).`
+    );
   }
 
   const out = new Uint8Array(totalOutputBytes);

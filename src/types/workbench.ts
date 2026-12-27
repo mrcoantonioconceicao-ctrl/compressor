@@ -1,4 +1,4 @@
-import type { EncodeStats, CodecMode } from '../compression/losslessCodec';
+import type { EncodeStats, CodecMode } from '../core';
 
 export interface GzipComparisonResult {
   supported: boolean;
