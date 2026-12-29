@@ -1,4 +1,4 @@
-# Mova este arquivo manualmente para .github/workflows/ci.yml para ativar no GitHub Actions.
+# Mova/sincronize este arquivo manualmente para .github/workflows/ci.yml para ativar no GitHub Actions.
 name: CI
 
 on:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,8 +27,17 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Instalar Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+
       - name: Checar tipos
         run: npm run lint
+
+      - name: Verificar sincronismo do bundle embed
+        run: npm run check:embed
+
+      - name: Verificar sincronismo da biblioteca npm
+        run: npm run check:lib
 
       - name: Gerar build de produção
         run: npm run build
@@ -36,14 +45,11 @@ jobs:
       - name: Gerar build do bundle embed
         run: npm run build:embed
 
-      - name: Verificar sincronismo do bundle embed
-        run: npm run check:embed
-
       - name: Gerar build da biblioteca npm
         run: npm run build:lib
 
-      - name: Verificar sincronismo da biblioteca npm
-        run: npm run check:lib
-
-      - name: Executar testes
+      - name: Executar testes unitários e de empacotamento
         run: npm test
+
+      - name: Executar testes E2E em Chromium real
+        run: npm run test:e2e

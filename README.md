@@ -281,6 +281,7 @@ npm run dev
 | --- | --- |
 | `npm run dev` | Inicia o servidor Vite na porta `3000` com `--host=0.0.0.0` (exigido pelo preview do container; use `npx vite --port=3000` localmente) |
 | `npm test` | Executa as suítes de testes (núcleo, widget, embed e empacotamento `dist-lib`) via Vitest |
+| `npm run test:e2e` | Executa os testes E2E em Chromium real via Playwright (T-07 round-trip embed/Worker/Shadow DOM e T-08 CSP sem `blob:`) |
 | `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` (incluindo os testes) |
 | `npm run build` | Gera a build de produção do app demo em `dist/` |
 | `npm run build:embed` | Gera o bundle único embutível em `dist-embed/compressor-widget.js` |
