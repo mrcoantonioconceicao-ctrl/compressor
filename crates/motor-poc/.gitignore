@@ -1,4 +1,6 @@
 target/
 pkg/
-# F0-03: Cargo.lock e intencionalmente versionado (nao ignorado) para reprodutibilidade do build WASM.
+pkg-web/
+# F0-03 / F1-03: Cargo.lock e intencionalmente versionado (nao ignorado) para reprodutibilidade do build WASM.
+# Neste container sem Cargo/Rust, o arquivo real precisa ser gerado e commitado localmente/CI na primeira execucao de `npm run build:wasm`.
 !Cargo.lock

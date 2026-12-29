@@ -15,6 +15,9 @@ export interface MountOptions {
   idioma?: IdiomaWidget;
   limiteBytes?: number;
   mostrarGzip?: boolean;
+  modoPadrao?: 'v3-rapido' | 'v3-forte' | 'cld1-v2';
+  wasmUrl?: string;
+  wasmGlueUrl?: string;
   onResultado?: (resultado: ResultadoWidget) => void;
   className?: string;
 }
@@ -29,6 +32,33 @@ export interface CompressorWidgetGlobalAPI {
 }
 
 const SHADOW_RESET_CSS = ':host { all: initial; display: block; }\n';
+
+// Captura a URL do próprio script embed no carregamento (mesma origem) para localizar
+// o artefato irmão opcional `wasm/motor_poc_bg.wasm` sem depender de rede externa.
+const EMBED_SCRIPT_BASE_URL: string | null = (() => {
+  if (typeof document === 'undefined') return null;
+  const current = document.currentScript;
+  if (current instanceof HTMLScriptElement && current.src) {
+    try {
+      return new URL('./', current.src).href;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+})();
+
+function resolveDefaultWasmUrls(): { wasmUrl?: string; wasmGlueUrl?: string } {
+  if (!EMBED_SCRIPT_BASE_URL) return {};
+  try {
+    return {
+      wasmUrl: new URL('wasm/motor_poc_bg.wasm', EMBED_SCRIPT_BASE_URL).href,
+      wasmGlueUrl: new URL('wasm/motor_poc.js', EMBED_SCRIPT_BASE_URL).href,
+    };
+  } catch {
+    return {};
+  }
+}
 
 function getEmbeddedCss(): string {
   const css = typeof __CLD1_WIDGET_CSS__ === 'string' ? __CLD1_WIDGET_CSS__ : '';
@@ -91,6 +121,7 @@ export function mount(
   };
 
   const workerFactory = () => createEmbedWorker();
+  const defaultWasmUrls = resolveDefaultWasmUrls();
 
   const root: Root = createRoot(mountNode, {
     identifierPrefix: `clw-embed-${instanceId}-`,
@@ -105,6 +136,9 @@ export function mount(
         idioma: opcoes.idioma ?? 'pt-BR',
         limiteBytes: opcoes.limiteBytes ?? DEFAULT_LIMITE_BYTES,
         mostrarGzip: opcoes.mostrarGzip ?? true,
+        modoPadrao: opcoes.modoPadrao,
+        wasmUrl: opcoes.wasmUrl ?? defaultWasmUrls.wasmUrl,
+        wasmGlueUrl: opcoes.wasmGlueUrl ?? defaultWasmUrls.wasmGlueUrl,
         className: opcoes.className,
         onResultado: notifyResultado,
       })

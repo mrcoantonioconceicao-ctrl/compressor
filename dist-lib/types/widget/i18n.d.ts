@@ -1,5 +1,5 @@
 import type { CodecMode } from '../core/cld1.js';
-import type { IdiomaWidget, WorkerProgressPhase } from './protocol.js';
+import type { IdiomaWidget, MotorCodecWidget, WorkerProgressPhase } from './protocol.js';
 export interface WidgetCopy {
     titulo: string;
     subtitulo: string;
@@ -47,6 +47,20 @@ export interface WidgetCopy {
     avisoModoRaw: string;
     notaChecksumV1: string;
     notaChecksumV2: string;
+    notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number) => string;
+    motorLabel: string;
+    motorOpcoes: Record<MotorCodecWidget, string>;
+    motorHints: Record<MotorCodecWidget, string>;
+    formatoBadgeV3Rapido: string;
+    formatoBadgeV3Forte: string;
+    formatoBadgeCld1V2: string;
+    formatoBadgeCld1V1: string;
+    labelResultadoComprimido: string;
+    btnUsarCld1V2: string;
+    v3DetalhesTitulo: string;
+    v3PayloadZstd: string;
+    v3RodapeSha256: string;
+    v3SemDicionarioNota: string;
     avisoLimiteUltrapassado: (limiteFmt: string) => string;
     erroEntradaVazia: string;
     erroWorkerIndisponivel: string;

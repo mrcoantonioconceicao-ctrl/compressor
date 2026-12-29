@@ -4,6 +4,9 @@ export interface MountOptions {
     idioma?: IdiomaWidget;
     limiteBytes?: number;
     mostrarGzip?: boolean;
+    modoPadrao?: 'v3-rapido' | 'v3-forte' | 'cld1-v2';
+    wasmUrl?: string;
+    wasmGlueUrl?: string;
     onResultado?: (resultado: ResultadoWidget) => void;
     className?: string;
 }

@@ -1,5 +1,5 @@
 import type { CodecMode } from '../core/cld1';
-import type { IdiomaWidget, WorkerProgressPhase } from './protocol';
+import type { IdiomaWidget, MotorCodecWidget, WorkerProgressPhase } from './protocol';
 
 export interface WidgetCopy {
   titulo: string;
@@ -48,6 +48,20 @@ export interface WidgetCopy {
   avisoModoRaw: string;
   notaChecksumV1: string;
   notaChecksumV2: string;
+  notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number) => string;
+  motorLabel: string;
+  motorOpcoes: Record<MotorCodecWidget, string>;
+  motorHints: Record<MotorCodecWidget, string>;
+  formatoBadgeV3Rapido: string;
+  formatoBadgeV3Forte: string;
+  formatoBadgeCld1V2: string;
+  formatoBadgeCld1V1: string;
+  labelResultadoComprimido: string;
+  btnUsarCld1V2: string;
+  v3DetalhesTitulo: string;
+  v3PayloadZstd: string;
+  v3RodapeSha256: string;
+  v3SemDicionarioNota: string;
   avisoLimiteUltrapassado: (limiteFmt: string) => string;
   erroEntradaVazia: string;
   erroWorkerIndisponivel: string;
@@ -105,7 +119,8 @@ const PT_BR: WidgetCopy = {
     'Cole um JSON/texto ou envie um arquivo para comprimir em segundo plano, comparar com gzip e conferir integridade bit a bit via SHA-256. Arquivos já comprimidos (JPEG, PNG, MP4, ZIP) não encolhem.',
   estadoProcessando: {
     iniciando: 'Iniciando Web Worker…',
-    comprimindo: 'Comprimindo em segundo plano (CLD1)…',
+    'carregando-wasm': 'Carregando motor Rust/WASM (zstd)…',
+    comprimindo: 'Comprimindo em segundo plano…',
     descomprimindo: 'Descomprimindo arquivo .cljson…',
     verificando: 'Verificando integridade SHA-256…',
     gzip: 'Comparando com gzip nativo…',
@@ -144,6 +159,30 @@ const PT_BR: WidgetCopy = {
     'CLD1 v1 (legado): sem checksum embutido — compare o SHA-256 acima com o original salvo para comprovar integridade.',
   notaChecksumV2:
     'CLD1 v2: checksum SHA-256 de 32 bytes embutido e verificado (+32 B no arquivo).',
+  notaChecksumV3: (modo, nivel) =>
+    `CLD1 v3 (${modo === 'forte' ? 'forte' : 'rápido'}, zstd-${nivel}): cabeçalho 20 B + rodapé SHA-256 de 32 B embutido e verificado (+52 B fixos).`,
+  motorLabel: 'Motor e modo de compressão',
+  motorOpcoes: {
+    'v3-rapido': 'v3 rápido (zstd-3)',
+    'v3-forte': 'v3 forte (zstd-19)',
+    'cld1-v2': 'CLD1 v2',
+  },
+  motorHints: {
+    'v3-rapido': 'Padrão interativo via Rust/WASM: muito mais rápido que CLD1 v2 (taxa inferior ao zstd-19).',
+    'v3-forte': 'Arquivo frio via Rust/WASM: maior taxa de compressão, porém bem mais lento.',
+    'cld1-v2': 'TypeScript puro sem WASM: dicionário inspecionável, funciona mesmo se a CSP bloquear WebAssembly.',
+  },
+  formatoBadgeV3Rapido: 'v3 rápido (zstd-3)',
+  formatoBadgeV3Forte: 'v3 forte (zstd-19)',
+  formatoBadgeCld1V2: 'CLD1 v2 (inspecionável)',
+  formatoBadgeCld1V1: 'CLD1 v1 (legado)',
+  labelResultadoComprimido: 'Comprimido (.cljson)',
+  btnUsarCld1V2: 'Usar modo CLD1 v2',
+  v3DetalhesTitulo: 'Estrutura do contêiner CLD1 v3',
+  v3PayloadZstd: 'Payload zstd',
+  v3RodapeSha256: 'Rodapé SHA-256',
+  v3SemDicionarioNota:
+    'O modo v3 usa zstd via Rust/WASM sem tabela de dicionário inspecionável. Para inspecionar tokens e referências, use o modo CLD1 v2.',
   avisoLimiteUltrapassado: (limiteFmt) =>
     `A entrada excede o limite configurado (${limiteFmt}). Reduza o arquivo ou aumente limiteBytes.`,
   erroEntradaVazia: 'Cole um texto ou envie um arquivo antes de comprimir.',
@@ -207,7 +246,8 @@ const EN: WidgetCopy = {
     'Paste JSON/text or upload a file to compress off the main thread, compare against gzip, and verify bit-exact integrity via SHA-256. Already-compressed files (JPEG, PNG, MP4, ZIP) do not shrink.',
   estadoProcessando: {
     iniciando: 'Starting Web Worker…',
-    comprimindo: 'Compressing in background (CLD1)…',
+    'carregando-wasm': 'Loading Rust/WASM engine (zstd)…',
+    comprimindo: 'Compressing in background…',
     descomprimindo: 'Decompressing .cljson file…',
     verificando: 'Verifying SHA-256 integrity…',
     gzip: 'Comparing with native gzip…',
@@ -246,6 +286,30 @@ const EN: WidgetCopy = {
     'CLD1 v1 (legacy): no embedded checksum — compare the SHA-256 above with the saved original to verify integrity.',
   notaChecksumV2:
     'CLD1 v2: embedded 32-byte SHA-256 checksum verified (+32 B overhead).',
+  notaChecksumV3: (modo, nivel) =>
+    `CLD1 v3 (${modo === 'forte' ? 'strong' : 'fast'}, zstd-${nivel}): 20 B header + embedded 32-byte SHA-256 footer verified (+52 B fixed overhead).`,
+  motorLabel: 'Compression engine and mode',
+  motorOpcoes: {
+    'v3-rapido': 'v3 fast (zstd-3)',
+    'v3-forte': 'v3 strong (zstd-19)',
+    'cld1-v2': 'CLD1 v2',
+  },
+  motorHints: {
+    'v3-rapido': 'Interactive default via Rust/WASM: much faster than CLD1 v2 (lower ratio than zstd-19).',
+    'v3-forte': 'Cold archive via Rust/WASM: highest compression ratio, noticeably slower.',
+    'cld1-v2': 'Pure TypeScript without WASM: inspectable dictionary, works even if CSP blocks WebAssembly.',
+  },
+  formatoBadgeV3Rapido: 'v3 fast (zstd-3)',
+  formatoBadgeV3Forte: 'v3 strong (zstd-19)',
+  formatoBadgeCld1V2: 'CLD1 v2 (inspectable)',
+  formatoBadgeCld1V1: 'CLD1 v1 (legacy)',
+  labelResultadoComprimido: 'Compressed (.cljson)',
+  btnUsarCld1V2: 'Switch to CLD1 v2',
+  v3DetalhesTitulo: 'CLD1 v3 container breakdown',
+  v3PayloadZstd: 'zstd payload',
+  v3RodapeSha256: 'SHA-256 footer',
+  v3SemDicionarioNota:
+    'v3 mode uses zstd via Rust/WASM without an inspectable dictionary table. Switch to CLD1 v2 to inspect tokens and references.',
   avisoLimiteUltrapassado: (limiteFmt) =>
     `Input exceeds the configured limit (${limiteFmt}). Choose a smaller file or increase limiteBytes.`,
   erroEntradaVazia: 'Paste text or upload a file before compressing.',

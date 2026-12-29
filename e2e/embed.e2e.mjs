@@ -2,12 +2,32 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
-import { descomprimir, sha256Hex, verificar } from '../dist-lib/index.js';
+import {
+  descomprimir,
+  descomprimirV3,
+  sha256Hex,
+  verificar,
+  verificarV3,
+} from '../dist-lib/index.js';
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const embedBundlePath = path.join(rootDir, 'dist-embed', 'compressor-widget.js');
+const webWasmDir = path.join(rootDir, 'crates', 'motor-poc', 'pkg-web');
+const webWasmBinPath = path.join(webWasmDir, 'motor_poc_bg.wasm');
+const webWasmJsPath = path.join(webWasmDir, 'motor_poc.js');
+const nodeWasmJsPath = path.join(rootDir, 'crates', 'motor-poc', 'pkg', 'motor_poc.js');
+
+const HAS_REAL_WEB_WASM = fs.existsSync(webWasmBinPath) && fs.existsSync(webWasmJsPath);
+const HAS_REAL_NODE_WASM = fs.existsSync(nodeWasmJsPath);
+
+// Cabeçalho WASM mínimo válido (8 bytes: magic "\0asm" + version 1), usado APENAS no T-18
+// quando o binário real não existe neste ambiente, exclusivamente para acionar o bloqueio
+// real de CSP (WebAssembly.CompileError) no Chromium. Nunca simula compressão.
+const MINIMAL_WASM_CSP_PROBE = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
 const PURE_HTML_PAGE = `<!doctype html>
 <html lang="pt-BR">
@@ -34,6 +54,10 @@ const PURE_HTML_PAGE = `<!doctype html>
 const RESTRICTIVE_CSP_HEADER =
   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';";
 
+// Permite Worker via Blob URL, mas bloqueia WebAssembly por omitir 'wasm-unsafe-eval'.
+const WASM_BLOCKED_CSP_HEADER =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';";
+
 let server;
 let baseUrl;
 
@@ -45,6 +69,8 @@ test.beforeAll(async () => {
   }
 
   const embedBundle = fs.readFileSync(embedBundlePath);
+  const webWasmBytes = HAS_REAL_WEB_WASM ? fs.readFileSync(webWasmBinPath) : null;
+  const webWasmJs = HAS_REAL_WEB_WASM ? fs.readFileSync(webWasmJsPath) : null;
 
   server = http.createServer((req, res) => {
     const reqUrl = (req.url || '/').split('?')[0];
@@ -64,9 +90,50 @@ test.beforeAll(async () => {
       return;
     }
 
+    if (reqUrl === '/csp-wasm-blocked') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': WASM_BLOCKED_CSP_HEADER,
+      });
+      res.end(PURE_HTML_PAGE);
+      return;
+    }
+
     if (reqUrl === '/dist-embed/compressor-widget.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       res.end(embedBundle);
+      return;
+    }
+
+    if (
+      reqUrl === '/wasm/motor_poc_bg.wasm' ||
+      reqUrl === '/dist-embed/wasm/motor_poc_bg.wasm'
+    ) {
+      if (webWasmBytes) {
+        res.writeHead(200, { 'Content-Type': 'application/wasm' });
+        res.end(webWasmBytes);
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('WASM not built');
+      return;
+    }
+
+    if (reqUrl === '/wasm/motor_poc.js' || reqUrl === '/dist-embed/wasm/motor_poc.js') {
+      if (webWasmJs) {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(webWasmJs);
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('WASM glue not built');
+      return;
+    }
+
+    // Sonda mínima de 8 B exclusivamente para T-18 acionar CompileError real de CSP no Chromium.
+    if (reqUrl === '/csp-probe/motor_poc_bg.wasm') {
+      res.writeHead(200, { 'Content-Type': 'application/wasm' });
+      res.end(webWasmBytes ?? MINIMAL_WASM_CSP_PROBE);
       return;
     }
 
@@ -127,13 +194,15 @@ test('T-07: round-trip real via embed em Chromium com Worker via Blob URL e Shad
   expect(globalsCheck.hasLegacyGlobal).toBe(false);
   expect(globalsCheck.headHasWidgetCss).toBe(false);
 
-  // Monta instância real via API pública
+  // Monta instância real via API pública — passa modoPadrao: 'cld1-v2' explicitamente
+  // porque o padrão do widget passou a ser 'v3-rapido' (Rust/WASM) na Fase 2.
   await page.evaluate(() => {
     window.__lastResultado = null;
     window.__widgetInstance = window.CompressorWidget.mount('#compressor-root', {
       tema: 'claro',
       idioma: 'pt-BR',
       mostrarGzip: true,
+      modoPadrao: 'cld1-v2',
       onResultado: (r) => {
         window.__lastResultado = {
           bytes: Array.from(r.bytes),
@@ -280,6 +349,213 @@ test('T-08: CSP sem worker-src blob: bloqueia Worker real, orienta sem travar e 
   await rootLocator.locator('textarea').fill('{"tentativa":2,"ok":true}');
   await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
   await expect(alert).toBeVisible({ timeout: 10_000 });
+
+  const afterDestroyCount = await page.evaluate(() => {
+    window.__widgetInstance.destroy();
+    return document.getElementById('compressor-root').shadowRoot.childNodes.length;
+  });
+  expect(afterDestroyCount).toBe(0);
+
+  expect(externalRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+// T-17 exige os artefatos reais compilados em crates/motor-poc/pkg-web/.
+// Sem o .wasm real, apenas T-17 é explicitamente pulado (nunca simulado).
+test.describe('T-17 (WASM real no Worker)', () => {
+  test.skip(
+    !HAS_REAL_WEB_WASM,
+    'T-17 requer crates/motor-poc/pkg-web/ (execute `npm run build:wasm`).'
+  );
+  test('T-17: embed em HTML puro comprime via motor Rust/WASM real no Worker (v3 rápido) com SHA-256 e zero rede externa', async ({
+    page,
+  }) => {
+  const externalRequests = [];
+  const pageErrors = [];
+
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith('blob:') && !url.startsWith('data:') && !url.startsWith(baseUrl)) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+
+  await page.evaluate(() => {
+    window.__lastV3 = null;
+    window.__widgetInstance = window.CompressorWidget.mount('#compressor-root', {
+      tema: 'claro',
+      idioma: 'pt-BR',
+      mostrarGzip: true,
+      wasmUrl: '/wasm/motor_poc_bg.wasm',
+      wasmGlueUrl: '/wasm/motor_poc.js',
+      onResultado: (r) => {
+        window.__lastV3 = {
+          bytes: Array.from(r.bytes),
+          tamanhoOriginal: r.tamanhoOriginal,
+          tamanhoComprimido: r.tamanhoComprimido,
+          versao: r.versao,
+          codec: r.codec,
+          modoV3: r.modoV3,
+          nivelZstd: r.nivelZstd,
+          checksumVerificado: r.checksumVerificado,
+          sha256: r.sha256,
+          sha256Restaurado: r.sha256Restaurado,
+          roundTripOk: r.roundTripOk,
+        };
+        document.getElementById('host-status').textContent = 'v3-ok';
+      },
+    });
+  });
+
+  const rootLocator = page.locator('#compressor-root');
+  const originalJson = JSON.stringify(
+    Array.from({ length: 80 }, (_, i) => ({
+      id: i % 5,
+      servico: 'compressor-lossless-wasm',
+      status: 'ativo',
+      msg: 'ação 🚀',
+      valor: '1.00',
+    })),
+    null,
+    2
+  );
+
+  // Confirma que o padrão selecionado é v3 rápido (zstd-3)
+  await expect(rootLocator.getByRole('radio', { name: 'v3 rápido (zstd-3)' })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+  await rootLocator.locator('textarea').fill(originalJson);
+  await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
+
+  await expect(page.locator('#host-status')).toHaveText('v3-ok', { timeout: 15_000 });
+  await expect(rootLocator.getByText('Integridade SHA-256: idêntico')).toBeVisible();
+
+  const resultado = await page.evaluate(() => window.__lastV3);
+  expect(resultado).not.toBeNull();
+  expect(resultado.versao).toBe(3);
+  expect(resultado.codec).toBe('zstd');
+  expect(resultado.modoV3).toBe('rapido');
+  expect(resultado.nivelZstd).toBe(3);
+  expect(resultado.checksumVerificado).toBe(true);
+  expect(resultado.roundTripOk).toBe(true);
+  expect(resultado.tamanhoComprimido).toBeLessThan(resultado.tamanhoOriginal);
+  expect(resultado.sha256Restaurado).toBe(resultado.sha256);
+
+  // Se o build Node também estiver presente, confere decodificação v3 fora do navegador
+  if (HAS_REAL_NODE_WASM) {
+    const mod = require(nodeWasmJsPath);
+    const engine = {
+      compress: (b, n) => mod.comprimir(b, n),
+      decompress: (b) => mod.descomprimir(b),
+    };
+    const compressedBytes = new Uint8Array(resultado.bytes);
+    const check = await verificarV3(compressedBytes, { motor: engine });
+    expect(check.valido).toBe(true);
+    expect(check.versao).toBe(3);
+    expect(check.modo).toBe('rapido');
+    const dec = await descomprimirV3(compressedBytes, { motor: engine });
+    expect(dec.texto).toBe(originalJson);
+  }
+
+  // Isolamento Shadow DOM + cleanup
+  const isolation = await page.evaluate(() => {
+    const host = document.getElementById('compressor-root');
+    const styleEl = host.shadowRoot.querySelector('style[data-clw-style="true"]');
+    const ok = Boolean(styleEl && !document.head.textContent.includes('.clw-root'));
+    window.__widgetInstance.destroy();
+    return { ok, left: host.shadowRoot.childNodes.length };
+  });
+  expect(isolation.ok).toBe(true);
+  expect(isolation.left).toBe(0);
+
+  expect(externalRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
+  });
+});
+
+test('T-18: CSP bloqueando WebAssembly (sem wasm-unsafe-eval) orienta claramente e permite usar CLD1 v2 sem travar', async ({
+  page,
+}) => {
+  const externalRequests = [];
+  const pageErrors = [];
+
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith('blob:') && !url.startsWith('data:') && !url.startsWith(baseUrl)) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const response = await page.goto(`${baseUrl}/csp-wasm-blocked`, {
+    waitUntil: 'domcontentloaded',
+  });
+  const cspHeader = response.headers()['content-security-policy'] || '';
+  expect(cspHeader).toContain("worker-src 'self' blob:");
+  expect(cspHeader).not.toContain('wasm-unsafe-eval');
+
+  await page.evaluate(() => {
+    window.__lastFallback = null;
+    window.__widgetInstance = window.CompressorWidget.mount('#compressor-root', {
+      tema: 'claro',
+      idioma: 'pt-BR',
+      wasmUrl: '/csp-probe/motor_poc_bg.wasm',
+      wasmGlueUrl: '/wasm/motor_poc.js',
+      onResultado: (r) => {
+        window.__lastFallback = {
+          versao: r.versao,
+          codec: r.codec,
+          roundTripOk: r.roundTripOk,
+          sha256: r.sha256,
+          sha256Restaurado: r.sha256Restaurado,
+          tamanhoComprimido: r.tamanhoComprimido,
+          tamanhoOriginal: r.tamanhoOriginal,
+        };
+        document.getElementById('host-status').textContent = 'cld1-ok';
+      },
+    });
+  });
+
+  const rootLocator = page.locator('#compressor-root');
+  const sampleJson = JSON.stringify(
+    Array.from({ length: 20 }, (_, i) => ({
+      id: i,
+      status: 'ativo',
+      modo: 'fallback-cld1',
+    })),
+    null,
+    2
+  );
+  await rootLocator.locator('textarea').fill(sampleJson);
+  await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
+
+  // Deve exibir erro claro orientando liberar 'wasm-unsafe-eval' e oferecer troca para CLD1 v2
+  const alert = rootLocator.getByRole('alert');
+  await expect(alert).toBeVisible({ timeout: 10_000 });
+  const alertText = (await alert.textContent()) || '';
+  expect(alertText).toContain('wasm-unsafe-eval');
+
+  // Clica no botão de recuperação e comprime imediatamente em CLD1 v2 sem recarregar a página
+  await rootLocator.getByRole('button', { name: 'Usar modo CLD1 v2' }).click();
+  await expect(rootLocator.getByRole('radio', { name: 'CLD1 v2' })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+  await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
+
+  await expect(page.locator('#host-status')).toHaveText('cld1-ok', { timeout: 10_000 });
+  await expect(rootLocator.getByText('Integridade SHA-256: idêntico')).toBeVisible();
+
+  const fallback = await page.evaluate(() => window.__lastFallback);
+  expect(fallback).not.toBeNull();
+  expect(fallback.versao).toBe(2);
+  expect(fallback.codec).toBe('cld1');
+  expect(fallback.roundTripOk).toBe(true);
+  expect(fallback.sha256Restaurado).toBe(fallback.sha256);
 
   const afterDestroyCount = await page.evaluate(() => {
     window.__widgetInstance.destroy();

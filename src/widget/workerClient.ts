@@ -1,7 +1,9 @@
 import { createContext } from 'react';
 import type {
+  MotorCodecWidget,
   ResultadoCompressaoTransfer,
   ResultadoDescompressaoTransfer,
+  WasmWorkerConfig,
   WorkerErrorCode,
   WorkerProgressPhase,
   WorkerRequest,
@@ -175,15 +177,22 @@ export class CodecWorkerClient {
   public async comprimir(
     bytes: Uint8Array,
     compararGzip: boolean,
-    onProgress?: (fase: WorkerProgressPhase) => void
+    onProgress?: (fase: WorkerProgressPhase) => void,
+    options?: { motor?: MotorCodecWidget; wasmConfig?: WasmWorkerConfig }
   ): Promise<ResultadoCompressaoTransfer> {
     const id = this.nextId++;
     const buffer = copyToTransferBuffer(bytes);
-    const response = await this.send(
-      { id, tipo: 'comprimir', buffer, compararGzip },
-      [buffer],
-      onProgress
-    );
+    const request: WorkerRequest = options?.motor || options?.wasmConfig
+      ? {
+          id,
+          tipo: 'comprimir',
+          buffer,
+          compararGzip,
+          ...(options.motor ? { motor: options.motor } : {}),
+          ...(options.wasmConfig ? { wasmConfig: options.wasmConfig } : {}),
+        }
+      : { id, tipo: 'comprimir', buffer, compararGzip };
+    const response = await this.send(request, [buffer], onProgress);
     if (response.tipo !== 'resultado-comprimir') {
       throw new WidgetWorkerError(
         'WORKER_ERRO',
@@ -195,15 +204,15 @@ export class CodecWorkerClient {
 
   public async descomprimir(
     bytes: Uint8Array,
-    onProgress?: (fase: WorkerProgressPhase) => void
+    onProgress?: (fase: WorkerProgressPhase) => void,
+    wasmConfig?: WasmWorkerConfig
   ): Promise<ResultadoDescompressaoTransfer> {
     const id = this.nextId++;
     const buffer = copyToTransferBuffer(bytes);
-    const response = await this.send(
-      { id, tipo: 'descomprimir', buffer },
-      [buffer],
-      onProgress
-    );
+    const request: WorkerRequest = wasmConfig
+      ? { id, tipo: 'descomprimir', buffer, wasmConfig }
+      : { id, tipo: 'descomprimir', buffer };
+    const response = await this.send(request, [buffer], onProgress);
     if (response.tipo !== 'resultado-descomprimir') {
       throw new WidgetWorkerError(
         'WORKER_ERRO',
@@ -215,15 +224,15 @@ export class CodecWorkerClient {
 
   public async verificar(
     bytes: Uint8Array,
-    onProgress?: (fase: WorkerProgressPhase) => void
+    onProgress?: (fase: WorkerProgressPhase) => void,
+    wasmConfig?: WasmWorkerConfig
   ): Promise<ResultadoVerificacao> {
     const id = this.nextId++;
     const buffer = copyToTransferBuffer(bytes);
-    const response = await this.send(
-      { id, tipo: 'verificar', buffer },
-      [buffer],
-      onProgress
-    );
+    const request: WorkerRequest = wasmConfig
+      ? { id, tipo: 'verificar', buffer, wasmConfig }
+      : { id, tipo: 'verificar', buffer };
+    const response = await this.send(request, [buffer], onProgress);
     if (response.tipo !== 'resultado-verificar') {
       throw new WidgetWorkerError(
         'WORKER_ERRO',

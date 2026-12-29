@@ -1,11 +1,23 @@
 import type { CodecMode, EncodeStats } from '../core/cld1';
+import type { CodecV3Nome, ModoV3 } from '../core/cld1v3';
 import type { ResultadoVerificacao } from '../core/types';
 
 export type TemaWidget = 'claro' | 'escuro' | 'auto';
 export type IdiomaWidget = 'pt-BR' | 'en';
 
+/**
+ * Motores selecionáveis na UI do widget:
+ * - `'v3-rapido'`: padrão interativo (CLD1 v3 + zstd nível 3 via Rust/WASM).
+ * - `'v3-forte'`: arquivo frio (CLD1 v3 + zstd nível 19 via Rust/WASM).
+ * - `'cld1-v2'`: modo puro TypeScript inspecionável (dicionário visível, sem WASM).
+ */
+export type MotorCodecWidget = 'v3-rapido' | 'v3-forte' | 'cld1-v2';
+
+export const DEFAULT_MOTOR_WIDGET: MotorCodecWidget = 'v3-rapido';
+
 export type WorkerProgressPhase =
   | 'iniciando'
+  | 'carregando-wasm'
   | 'comprimindo'
   | 'descomprimindo'
   | 'verificando'
@@ -16,7 +28,18 @@ export type WorkerErrorCode =
   | 'OPERACAO_CANCELADA'
   | 'WORKER_ERRO'
   | 'LIMITE_EXCEDIDO'
+  | 'WASM_UNAVAILABLE'
+  | 'WASM_CSP_BLOCKED'
   | string;
+
+export interface WasmWorkerConfig {
+  /** URL mesma-origem do artefato irmão `motor_poc_bg.wasm`. */
+  wasmUrl?: string;
+  /** URL mesma-origem do glue JS `motor_poc.js` (target `no-modules` ou `web`). */
+  wasmGlueUrl?: string;
+  /** Origem da página hospedeira (para validar mesma-origem dentro de Blob URL Workers). */
+  hostOrigin?: string;
+}
 
 export type WorkerRequest =
   | {
@@ -24,16 +47,20 @@ export type WorkerRequest =
       tipo: 'comprimir';
       buffer: ArrayBuffer;
       compararGzip: boolean;
+      motor?: MotorCodecWidget;
+      wasmConfig?: WasmWorkerConfig;
     }
   | {
       id: number;
       tipo: 'descomprimir';
       buffer: ArrayBuffer;
+      wasmConfig?: WasmWorkerConfig;
     }
   | {
       id: number;
       tipo: 'verificar';
       buffer: ArrayBuffer;
+      wasmConfig?: WasmWorkerConfig;
     };
 
 export interface ResultadoGzipWidget {
@@ -69,7 +96,10 @@ export interface ResultadoCompressaoTransfer {
   taxa: number;
   economiaPercentual: number;
   modo: CodecMode;
-  versao?: 1 | 2;
+  versao?: 1 | 2 | 3;
+  codec?: 'cld1' | CodecV3Nome;
+  modoV3?: ModoV3;
+  nivelZstd?: 3 | 19;
   checksumVerificado?: boolean;
   sha256: string;
   sha256Restaurado: string;
@@ -86,7 +116,10 @@ export interface ResultadoDescompressaoTransfer {
   tamanhoComprimido: number;
   tamanhoOriginal: number;
   modo: CodecMode;
-  versao?: 1 | 2;
+  versao?: 1 | 2 | 3;
+  codec?: 'cld1' | CodecV3Nome;
+  modoV3?: ModoV3;
+  nivelZstd?: 3 | 19;
   checksumVerificado?: boolean;
   sha256: string;
   tempoDescompressaoMs: number;
@@ -136,7 +169,10 @@ export interface ResultadoWidget {
   taxa: number;
   economiaPercentual: number;
   modo: CodecMode;
-  versao?: 1 | 2;
+  versao?: 1 | 2 | 3;
+  codec?: 'cld1' | CodecV3Nome;
+  modoV3?: ModoV3;
+  nivelZstd?: 3 | 19;
   checksumVerificado?: boolean;
   sha256: string;
   sha256Restaurado: string;
@@ -154,7 +190,10 @@ export interface ResultadoDescompressaoWidget {
   tamanhoComprimido: number;
   tamanhoOriginal: number;
   modo: CodecMode;
-  versao?: 1 | 2;
+  versao?: 1 | 2 | 3;
+  codec?: 'cld1' | CodecV3Nome;
+  modoV3?: ModoV3;
+  nivelZstd?: 3 | 19;
   checksumVerificado?: boolean;
   sha256: string;
   tempoDescompressaoMs: number;
@@ -170,6 +209,12 @@ export interface CompressorWidgetProps {
   /** Teto de entrada em bytes UTF-8 / binário (padrão: 8 MiB). */
   limiteBytes?: number;
   mostrarGzip?: boolean;
+  /** Modo/motor inicial (padrão: `'v3-rapido'` — zstd nível 3 via Rust/WASM). */
+  modoPadrao?: MotorCodecWidget;
+  /** URL mesma-origem opcional para `motor_poc_bg.wasm` (arquivo irmão). */
+  wasmUrl?: string;
+  /** URL mesma-origem opcional para `motor_poc.js` (target `no-modules` ou `web`). */
+  wasmGlueUrl?: string;
   onResultado?: (resultado: ResultadoWidget) => void;
   className?: string;
 }

@@ -149,9 +149,10 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `293.069 bytes` (**286,20 KB** | gzip: `88.502 bytes` / **86,43 KB**).
+- **Tamanho medido do bundle único:** `315.615 bytes` (**308,22 KB** | gzip: `93.642 bytes` / **91,45 KB**).
+- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `no-modules`), carregados exclusivamente na mesma origem dentro do Web Worker.
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
-- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`22.965 chars`) estão embutidos no próprio arquivo. Nenhuma requisição de rede, telemetria ou storage é executada.
+- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`37.852 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
 
 ```html
 <div id="compressor"></div>
@@ -183,13 +184,13 @@ O pacote `compressor-lossless` está pronto para build e empacotamento local (`n
 
 | Subpath | Arquivo | Tamanho | Gzip | Observação |
 | --- | --- | --- | --- | --- |
-| `compressor-lossless` | `dist-lib/index.js` | `26.874 B` (26,24 KB) | `8.394 B` (8,20 KB) | Núcleo puro ESM (zero React/DOM/CSS) |
-| `compressor-lossless` | `dist-lib/index.cjs` | `21.113 B` (20,62 KB) | `7.409 B` (7,24 KB) | Núcleo puro CJS (zero React/DOM/CSS) |
-| `compressor-lossless/react` | `dist-lib/react.js` | `69.049 B` (67,43 KB) | `18.808 B` (18,37 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
-| `compressor-lossless/react` | `dist-lib/react.cjs` | `58.298 B` (56,93 KB) | `17.263 B` (16,86 KB) | Versão CJS |
-| `compressor-lossless/embed` | `dist-lib/embed.js` | `87.942 B` (85,88 KB) | `22.885 B` (22,35 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
-| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `75.995 B` (74,21 KB) | `21.181 B` (20,68 KB) | Versão CJS |
-| `compressor-lossless/styles.css` | `dist-lib/styles.css` | `16.224 B` (15,84 KB) | `3.312 B` (3,23 KB) | CSS explícito (`.clw-*`) para consumidores React |
+| `compressor-lossless` | `dist-lib/index.js` | `36.804 B` (35,94 KB) | `10.402 B` (10,16 KB) | Núcleo puro ESM (v1/v2 + API v3, zero React/DOM/CSS) |
+| `compressor-lossless` | `dist-lib/index.cjs` | `29.544 B` (28,85 KB) | `9.291 B` (9,07 KB) | Núcleo puro CJS (v1/v2 + API v3, zero React/DOM/CSS) |
+| `compressor-lossless/react` | `dist-lib/react.js` | `91.229 B` (89,09 KB) | `23.950 B` (23,39 KB) | `react`/`react-dom` como `peerDependencies`, `modoPadrao`/`wasmUrl`/`wasmGlueUrl` |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `78.847 B` (77,00 KB) | `22.040 B` (21,52 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `112.409 B` (109,77 KB) | `28.405 B` (27,74 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `98.606 B` (96,29 KB) | `26.274 B` (25,66 KB) | Versão CJS |
+| `compressor-lossless/styles.css` | `dist-lib/styles.css` | `17.951 B` (17,53 KB) | `3.510 B` (3,43 KB) | CSS explícito (`.clw-*`) para consumidores React |
 
 Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
 
@@ -237,10 +238,11 @@ Notas sobre `--host=0.0.0.0` (I-01) e `metadata.json` (I-02): veja [`seguranca.m
 | --- | --- |
 | `npm run dev` | Inicia o servidor Vite na porta `3000` com `--host=0.0.0.0` (exigido pelo preview do container; use `npx vite --port=3000` localmente) |
 | `npm test` | Executa as suítes de testes (núcleo, widget, embed e empacotamento `dist-lib`) via Vitest |
-| `npm run test:e2e` | Executa os testes E2E em Chromium real via Playwright (T-07 round-trip embed/Worker/Shadow DOM e T-08 CSP sem `blob:`) |
+| `npm run test:e2e` | Executa os testes E2E em Chromium real via Playwright (`T-07`, `T-08`, `T-18` e, quando `pkg-web/` existe, `T-17`) |
 | `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` (incluindo os testes) |
 | `npm run build` | Gera a build de produção do app demo em `dist/` |
 | `npm run build:embed` | Gera o bundle único embutível em `dist-embed/compressor-widget.js` |
+| `npm run build:wasm` | Compila `crates/motor-poc` (`nodejs` → `pkg/` com `"type": "commonjs"` garantido e `no-modules` → `pkg-web/`) |
 | `npm run check:embed` | Falha (exit 1) se `dist-embed/compressor-widget.js` estiver ausente ou dessincronizado do fonte |
 | `npm run build:lib` | Gera a biblioteca npm em `dist-lib/` (ESM, CJS, `.d.ts`, `.d.cts` e `styles.css`) |
 | `npm run check:lib` | Falha (exit 1) se `dist-lib/` estiver ausente, com arquivos extras/faltantes ou dessincronizado do fonte |

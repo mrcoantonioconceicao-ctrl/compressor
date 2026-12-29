@@ -19,14 +19,16 @@
 - **Uploads e streams:** `<CompressorWidget />` normaliza a prop `limiteBytes` (padrão `8 MiB`; `+Infinity` e valores acima do teto são limitados a `MAX_LIMITE_BYTES = 64 MiB`, igual a `CODEC_LIMITS.MAX_DECODED_BYTES`; `-Infinity`, `NaN`, `0` ou negativos caem para `8 MiB`) e rejeita arquivos acima do teto efetivo por `file.size` antes de `file.arrayBuffer()`. `compressGzip` e `decompressGzip` validam teto na entrada e `readAllStreamBytes` cancela streams acima de `maxBytes` tratando a rejeição da escrita sem *unhandled rejection*.
 - **Downloads locais:** `sanitizeFilename()` limpa nomes de arquivo, arquivos em modo `raw` são baixados com extensão `.bin` (`application/octet-stream`, nunca `.txt`) e `URL.createObjectURL` é revogado após o download e em `pagehide`.
 
-## Impacto em CSP do bundle embutível
+## Impacto em CSP do bundle embutível e do motor WASM
 
-> **Impacto em CSP (honestidade):** o bundle único (`dist-embed/compressor-widget.js`) inicia o Web Worker a partir de uma **Blob URL** (revogada ao encerrar o worker) e não inclui fallback para arquivo externo `compressor-worker.js`. Políticas CSP muito restritas precisam incluir `worker-src 'self' blob:;` (caso contrário, o navegador bloqueia a criação do worker e o widget exibe erro explícito orientando sobre `worker-src blob:`).
+> **Worker via Blob URL:** o bundle único (`dist-embed/compressor-widget.js`) inicia o Web Worker a partir de uma **Blob URL** (revogada ao encerrar o worker) e não inclui fallback para arquivo externo `compressor-worker.js`. Políticas CSP muito restritas precisam incluir `worker-src 'self' blob:;`.
+
+> **WebAssembly (`CLD1` v3):** o motor Rust/WASM (`wasm/motor_poc_bg.wasm` + `wasm/motor_poc.js`) é carregado exclusivamente na **mesma origem** dentro do Web Worker (qualquer URL externa `http(s):` é recusada). Para compilar o módulo WASM, o hospedeiro precisa liberar `'wasm-unsafe-eval'` em `script-src` (sem precisar liberar `'unsafe-eval'` de JavaScript) e `connect-src 'self';`. Se a CSP bloquear WebAssembly, o Worker retorna `WASM_CSP_BLOCKED` com orientação clara e a UI oferece um botão para alternar manualmente para **`CLD1` v2** (TypeScript puro, sem WASM).
 
 ## CSP recomendada para host estático (cabeçalho HTTP)
 
 ```http
-Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none';
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none';
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 ```

@@ -202,7 +202,7 @@ describe('<CompressorWidget />', () => {
     act(() => {
       worker.emitMessage({ id: req!.id, tipo: 'progresso', fase: 'comprimindo' });
     });
-    expect(screen.getByText('Comprimindo em segundo plano (CLD1)…')).toBeTruthy();
+    expect(screen.getByText('Comprimindo em segundo plano…')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
 
     // Simula resposta de sucesso do worker
@@ -588,5 +588,85 @@ describe('<CompressorWidget />', () => {
         screen.getByText(/CLD1 v1 \(legacy\): no embedded checksum/)
       ).toBeTruthy();
     });
+  });
+
+  test('oferece v3 rápido como padrão, permite alternar para v3 forte e CLD1 v2, e exibe estrutura v3', async () => {
+    render(<CompressorWidget idioma="pt-BR" />);
+
+    const radioRapido = screen.getByRole('radio', { name: 'v3 rápido (zstd-3)' });
+    const radioForte = screen.getByRole('radio', { name: 'v3 forte (zstd-19)' });
+    const radioCld1 = screen.getByRole('radio', { name: 'CLD1 v2' });
+
+    expect(radioRapido.getAttribute('aria-checked')).toBe('true');
+    expect(radioForte.getAttribute('aria-checked')).toBe('false');
+    expect(radioCld1.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(radioForte);
+    expect(radioForte.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.change(screen.getByLabelText('Texto ou JSON para comprimir'), {
+      target: { value: '{"status":"ativo","tipo":"arquivo-frio"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+
+    const w = createdWorkers[0];
+    const req = w.lastRequest();
+    expect(req?.tipo).toBe('comprimir');
+    if (req?.tipo === 'comprimir') {
+      expect(req.motor).toBe('v3-forte');
+    }
+
+    act(() => {
+      w.emitMessage(
+        makeCompressResponse(req!.id, {
+          versao: 3,
+          codec: 'zstd',
+          modoV3: 'forte',
+          nivelZstd: 19,
+          checksumVerificado: true,
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Estrutura do contêiner CLD1 v3')).toBeTruthy();
+    });
+    expect(screen.getAllByText('v3 forte (zstd-19)').length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByText(/CLD1 v3 \(forte, zstd-19\): cabeçalho 20 B \+ rodapé SHA-256 de 32 B/)
+    ).toBeTruthy();
+  });
+
+  test('em WASM_CSP_BLOCKED exibe orientação e permite alternar em um clique para CLD1 v2', async () => {
+    render(<CompressorWidget idioma="pt-BR" />);
+
+    fireEvent.change(screen.getByLabelText('Texto ou JSON para comprimir'), {
+      target: { value: '{"status":"ok"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+
+    const w = createdWorkers[0];
+    act(() => {
+      w.emitMessage({
+        id: w.lastRequest()!.id,
+        tipo: 'erro',
+        codigo: 'WASM_CSP_BLOCKED',
+        mensagem:
+          "A política CSP bloqueou WebAssembly. Libere `script-src 'self' 'wasm-unsafe-eval';`.",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('wasm-unsafe-eval');
+    });
+
+    const switchBtn = screen.getByRole('button', { name: 'Usar modo CLD1 v2' });
+    fireEvent.click(switchBtn);
+
+    expect(screen.getByRole('radio', { name: 'CLD1 v2' }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+    const req2 = w.lastRequest();
+    expect(req2?.tipo === 'comprimir' && req2.motor).toBe('cld1-v2');
   });
 });

@@ -152,11 +152,11 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
       fs.writeFileSync(
         checkFile,
         [
-          `import { comprimir, descomprimir, verificar, type ResultadoCompressao } from '${rel('index.js')}';`,
-          `import { CompressorWidget, DEFAULT_LIMITE_BYTES, type CompressorWidgetProps } from '${rel('react.js')}';`,
+          `import { comprimir, descomprimir, verificar, comprimirV3, descomprimirV3, verificarV3, registrarMotorZstdV3, CLD1_V3_OVERHEAD_BYTES, type ResultadoCompressao, type ModoV3, type ResultadoCompressaoV3, type ZstdEngine } from '${rel('index.js')}';`,
+          `import { CompressorWidget, DEFAULT_LIMITE_BYTES, DEFAULT_MOTOR_WIDGET, type CompressorWidgetProps, type MotorCodecWidget } from '${rel('react.js')}';`,
           `import { mount, CompressorWidgetAPI, type MountOptions } from '${rel('embed.js')}';`,
-          `export type _Check = [ResultadoCompressao, CompressorWidgetProps, MountOptions];`,
-          `export { comprimir, descomprimir, verificar, CompressorWidget, DEFAULT_LIMITE_BYTES, mount, CompressorWidgetAPI };`,
+          `export type _Check = [ResultadoCompressao, ResultadoCompressaoV3, ModoV3, ZstdEngine, CompressorWidgetProps, MotorCodecWidget, MountOptions];`,
+          `export { comprimir, descomprimir, verificar, comprimirV3, descomprimirV3, verificarV3, registrarMotorZstdV3, CLD1_V3_OVERHEAD_BYTES, CompressorWidget, DEFAULT_LIMITE_BYTES, DEFAULT_MOTOR_WIDGET, mount, CompressorWidgetAPI };`,
         ].join('\n'),
         'utf8'
       );
@@ -247,5 +247,50 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
     expect(files).toContain('package.json');
     expect(files.some((f) => f.startsWith('dist-lib/'))).toBe(true);
     expect(files.some((f) => f.startsWith('dist-embed/'))).toBe(true);
+  });
+
+  it('F1-04: expoe API CLD1 v3 via ESM e CJS em dist-lib sem fallback silencioso', async () => {
+    const coreEsm = await import('../../dist-lib/index.js');
+    expect(typeof coreEsm.comprimirV3).toBe('function');
+    expect(typeof coreEsm.descomprimirV3).toBe('function');
+    expect(typeof coreEsm.verificarV3).toBe('function');
+    expect(typeof coreEsm.registrarMotorZstdV3).toBe('function');
+    expect(coreEsm.CLD1_V3_OVERHEAD_BYTES).toBe(52);
+    expect(coreEsm.CLD1_V3_NIVEIS).toEqual({ rapido: 3, forte: 19 });
+    expect(coreEsm.CLD1_V3_MODO_PADRAO).toBe('rapido');
+
+    const coreCjs = requireFromHere(path.join(distLibDir, 'index.cjs'));
+    expect(typeof coreCjs.comprimirV3).toBe('function');
+    expect(typeof coreCjs.descomprimirV3).toBe('function');
+    expect(typeof coreCjs.verificarV3).toBe('function');
+    expect(coreCjs.CLD1_V3_OVERHEAD_BYTES).toBe(52);
+
+    // Sem motor WASM registrado, deve lançar WASM_UNAVAILABLE (zero fallback silencioso).
+    coreEsm.registrarMotorZstdV3(null);
+    await expect(coreEsm.comprimirV3('teste')).rejects.toMatchObject({
+      code: 'WASM_UNAVAILABLE',
+    });
+
+    // Stub reversível APENAS para validar contrato do export empacotado (NÃO é zstd real).
+    const stubEngine = {
+      compress: (bytes, _nivel) => {
+        const out = new Uint8Array(bytes.byteLength + 1);
+        out[0] = 0xa5;
+        out.set(bytes, 1);
+        return out;
+      },
+      decompress: (payload) => payload.subarray(1).slice(),
+    };
+    const enc = await coreEsm.comprimirV3('{"ok":true}', { modo: 'forte', motor: stubEngine });
+    expect(enc.versao).toBe(3);
+    expect(enc.modo).toBe('forte');
+    expect(enc.nivelZstd).toBe(19);
+    expect(enc.checksumVerificado).toBe(true);
+    const dec = await coreCjs.descomprimirV3(enc.bytes, { motor: stubEngine });
+    expect(dec.texto).toBe('{"ok":true}');
+    expect(dec.sha256).toBe(enc.sha256);
+
+    const reactEsm = await import('../../dist-lib/react.js');
+    expect(reactEsm.DEFAULT_MOTOR_WIDGET).toBe('v3-rapido');
   });
 });

@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -164,6 +164,20 @@ if (existsSync(wasmPkgJs) && existsSync(wasmFile)) {
     console.log(`- **Tamanho do \`.wasm\` (apos wasm-opt):** \`${fmtInt(optBytes)} B\` (${(optBytes / 1024).toFixed(2).replace('.', ',')} KB)`);
   }
   console.log('');
+  const wasmPkgJson = path.join(path.dirname(wasmPkgJs), 'package.json');
+  if (!existsSync(wasmPkgJson)) {
+    console.error(
+      'Erro (F1-01): crates/motor-poc/pkg/package.json ausente. Execute "npm run build:wasm" para gerar o pacote CommonJS completo.'
+    );
+    process.exit(1);
+  }
+  const pkgData = JSON.parse(readFileSync(wasmPkgJson, 'utf8'));
+  if (pkgData.type !== 'commonjs') {
+    console.error(
+      'Erro (F1-01): crates/motor-poc/pkg/package.json precisa de "type": "commonjs". Execute "npm run build:wasm".'
+    );
+    process.exit(1);
+  }
   // F0-01: wasm-pack --target nodejs emite motor_poc.js em CommonJS num repo "type": "module".
   // Usar createRequire garante carregamento CJS sem depender de import() ESM.
   wasmMod = require(wasmPkgJs);

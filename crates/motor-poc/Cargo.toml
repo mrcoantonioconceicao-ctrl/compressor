@@ -17,3 +17,9 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# F1-01: desabilita o wasm-opt embutido do wasm-pack, que podia abortar em
+# features WASM modernas antes de emitir pkg/package.json ("type": "commonjs").
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+

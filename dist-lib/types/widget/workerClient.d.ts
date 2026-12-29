@@ -1,4 +1,4 @@
-import type { ResultadoCompressaoTransfer, ResultadoDescompressaoTransfer, WorkerErrorCode, WorkerProgressPhase } from './protocol.js';
+import type { MotorCodecWidget, ResultadoCompressaoTransfer, ResultadoDescompressaoTransfer, WasmWorkerConfig, WorkerErrorCode, WorkerProgressPhase } from './protocol.js';
 import type { ResultadoVerificacao } from '../core/types.js';
 export type WorkerFactory = () => Worker;
 export declare const WorkerFactoryContext: import("react").Context<WorkerFactory>;
@@ -24,9 +24,12 @@ export declare class CodecWorkerClient {
     private ensureWorker;
     private resetWorker;
     private send;
-    comprimir(bytes: Uint8Array, compararGzip: boolean, onProgress?: (fase: WorkerProgressPhase) => void): Promise<ResultadoCompressaoTransfer>;
-    descomprimir(bytes: Uint8Array, onProgress?: (fase: WorkerProgressPhase) => void): Promise<ResultadoDescompressaoTransfer>;
-    verificar(bytes: Uint8Array, onProgress?: (fase: WorkerProgressPhase) => void): Promise<ResultadoVerificacao>;
+    comprimir(bytes: Uint8Array, compararGzip: boolean, onProgress?: (fase: WorkerProgressPhase) => void, options?: {
+        motor?: MotorCodecWidget;
+        wasmConfig?: WasmWorkerConfig;
+    }): Promise<ResultadoCompressaoTransfer>;
+    descomprimir(bytes: Uint8Array, onProgress?: (fase: WorkerProgressPhase) => void, wasmConfig?: WasmWorkerConfig): Promise<ResultadoDescompressaoTransfer>;
+    verificar(bytes: Uint8Array, onProgress?: (fase: WorkerProgressPhase) => void, wasmConfig?: WasmWorkerConfig): Promise<ResultadoVerificacao>;
     /**
      * Cancela imediatamente qualquer operação em andamento encerrando o Worker.
      * A próxima operação criará automaticamente um novo Worker limpo.

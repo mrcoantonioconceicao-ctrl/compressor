@@ -5,11 +5,14 @@ import { downloadBytes, formatTokenPreview } from '../utils/format';
 import { getWidgetCopy } from './i18n';
 import {
   DEFAULT_LIMITE_BYTES,
+  DEFAULT_MOTOR_WIDGET,
   normalizarLimiteBytes,
   type CompressorWidgetProps,
   type IdiomaWidget,
+  type MotorCodecWidget,
   type ResultadoDescompressaoWidget,
   type ResultadoWidget,
+  type WasmWorkerConfig,
   type WorkerProgressPhase,
 } from './protocol';
 import {
@@ -90,6 +93,9 @@ export function CompressorWidget({
   idioma = 'pt-BR',
   limiteBytes = DEFAULT_LIMITE_BYTES,
   mostrarGzip = true,
+  modoPadrao = DEFAULT_MOTOR_WIDGET,
+  wasmUrl,
+  wasmGlueUrl,
   onResultado,
   className,
 }: CompressorWidgetProps) {
@@ -101,11 +107,13 @@ export function CompressorWidget({
   const inputId = useId();
   const statusRegionId = useId();
 
+  const [motor, setMotor] = useState<MotorCodecWidget>(modoPadrao);
   const [inputText, setInputText] = useState<string>('');
   const [sourceName, setSourceName] = useState<string>(copy.origemTextoColado);
   const [uploadedBytes, setUploadedBytes] = useState<Uint8Array | null>(null);
   const [warningText, setWarningText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [status, setStatus] = useState<WidgetStatus>('vazio');
   const [phase, setPhase] = useState<WorkerProgressPhase>('iniciando');
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -114,6 +122,18 @@ export function CompressorWidget({
   const [restoredText, setRestoredText] = useState<string | null>(null);
   const [decompResult, setDecompResult] = useState<ResultadoDescompressaoWidget | null>(null);
   const [copiedHash, setCopiedHash] = useState<'orig' | 'rest' | null>(null);
+
+  const wasmConfig = useMemo<WasmWorkerConfig>(() => {
+    const hostOrigin =
+      typeof window !== 'undefined' && window.location && window.location.origin !== 'null'
+        ? window.location.origin
+        : undefined;
+    return {
+      wasmUrl,
+      wasmGlueUrl,
+      hostOrigin,
+    };
+  }, [wasmUrl, wasmGlueUrl]);
 
   const workerFactory = useContext(WorkerFactoryContext);
   const clientRef = useRef<CodecWorkerClient | null>(null);
@@ -194,6 +214,7 @@ export function CompressorWidget({
   ) => {
     if (bytesToCompress.byteLength > effectiveLimiteBytes) {
       setStatus('erro');
+      setErrorCode('LIMITE_EXCEDIDO');
       setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma)));
       return;
     }
@@ -201,13 +222,15 @@ export function CompressorWidget({
     setStatus('processando');
     setPhase('iniciando');
     setErrorText(null);
+    setErrorCode(null);
     setDecompResult(null);
 
     try {
       const payload = await getClient().comprimir(
         bytesToCompress,
         mostrarGzip,
-        (nextPhase) => setPhase(nextPhase)
+        (nextPhase) => setPhase(nextPhase),
+        { motor, wasmConfig }
       );
 
       const compressedBytes = new Uint8Array(payload.buffer);
@@ -240,6 +263,9 @@ export function CompressorWidget({
         economiaPercentual: payload.economiaPercentual,
         modo: payload.modo,
         versao: payload.versao,
+        codec: payload.codec,
+        modoV3: payload.modoV3,
+        nivelZstd: payload.nivelZstd,
         checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         sha256Restaurado: payload.sha256Restaurado,
@@ -269,6 +295,7 @@ export function CompressorWidget({
       setResult(null);
       setRestoredBytes(null);
       setRestoredText(null);
+      setErrorCode(err instanceof WidgetWorkerError ? err.code : null);
       setErrorText(mapErrorMessage(err));
     }
   };
@@ -277,13 +304,16 @@ export function CompressorWidget({
     setStatus('processando');
     setPhase('descomprimindo');
     setErrorText(null);
+    setErrorCode(null);
     setResult(null);
     setRestoredBytes(null);
     setRestoredText(null);
 
     try {
-      const payload = await getClient().descomprimir(bytes, (nextPhase) =>
-        setPhase(nextPhase)
+      const payload = await getClient().descomprimir(
+        bytes,
+        (nextPhase) => setPhase(nextPhase),
+        wasmConfig
       );
       setDecompResult({
         nomeArquivo: fileName,
@@ -293,6 +323,9 @@ export function CompressorWidget({
         tamanhoOriginal: payload.tamanhoOriginal,
         modo: payload.modo,
         versao: payload.versao,
+        codec: payload.codec,
+        modoV3: payload.modoV3,
+        nivelZstd: payload.nivelZstd,
         checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         tempoDescompressaoMs: payload.tempoDescompressaoMs,
@@ -305,6 +338,7 @@ export function CompressorWidget({
     } catch (err) {
       setDecompResult(null);
       setStatus('erro');
+      setErrorCode(err instanceof WidgetWorkerError ? err.code : null);
       setErrorText(mapErrorMessage(err));
     }
   };
@@ -406,11 +440,19 @@ export function CompressorWidget({
     setUploadedBytes(null);
     setWarningText(null);
     setErrorText(null);
+    setErrorCode(null);
     setResult(null);
     setRestoredBytes(null);
     setRestoredText(null);
     setDecompResult(null);
     setStatus('vazio');
+  };
+
+  const handleSwitchToCld1V2 = () => {
+    setMotor('cld1-v2');
+    setErrorText(null);
+    setErrorCode(null);
+    setStatus(result || decompResult ? 'sucesso' : 'vazio');
   };
 
   const handleTextChange = (next: string) => {
@@ -419,6 +461,7 @@ export function CompressorWidget({
     setWarningText(null);
     if (status === 'erro') {
       setErrorText(null);
+      setErrorCode(null);
       setStatus(result || decompResult ? 'sucesso' : 'vazio');
     }
     if (sourceName !== copy.origemTextoColado) {
@@ -465,6 +508,40 @@ export function CompressorWidget({
     ? getRestoredExtension(result.nomeArquivo || 'dados', result.modo, uploadedBytes === null)
     : '.txt';
   const totalComp = result ? Math.max(result.stats.compressedBytes, 1) : 1;
+
+  const getFormatBadge = (info: {
+    versao?: 1 | 2 | 3;
+    modoV3?: 'rapido' | 'forte';
+    checksumVerificado?: boolean;
+  }): string => {
+    if (info.versao === 3) {
+      return info.modoV3 === 'forte' ? copy.formatoBadgeV3Forte : copy.formatoBadgeV3Rapido;
+    }
+    if (info.versao === 1 || info.checksumVerificado === false) {
+      return copy.formatoBadgeCld1V1;
+    }
+    return copy.formatoBadgeCld1V2;
+  };
+
+  const getChecksumNote = (info: {
+    versao?: 1 | 2 | 3;
+    modoV3?: 'rapido' | 'forte';
+    nivelZstd?: 3 | 19;
+    checksumVerificado?: boolean;
+  }): string => {
+    if (info.versao === 3) {
+      const m = info.modoV3 === 'forte' ? 'forte' : 'rapido';
+      const nivel = info.nivelZstd ?? (m === 'forte' ? 19 : 3);
+      return copy.notaChecksumV3(m, nivel);
+    }
+    if (info.checksumVerificado === false || info.versao === 1) {
+      return copy.notaChecksumV1;
+    }
+    return copy.notaChecksumV2;
+  };
+
+  const showSwitchToCld1 =
+    errorCode === 'WASM_CSP_BLOCKED' || errorCode === 'WASM_UNAVAILABLE';
 
   const rootClassName = className ? `clw-root ${className}` : 'clw-root';
 
@@ -583,6 +660,43 @@ export function CompressorWidget({
         {isDragging && <div className="clw-drop-overlay">{copy.dropHint}</div>}
       </div>
 
+      {/* Seletor de motor / modo de compressão */}
+      <div className="clw-mode-row">
+        <div className="clw-mode-bar">
+          <span className="clw-mode-label">{copy.motorLabel}</span>
+          <div
+            className="clw-mode-group"
+            role="radiogroup"
+            aria-label={copy.motorLabel}
+          >
+            {(['v3-rapido', 'v3-forte', 'cld1-v2'] as const).map((option) => {
+              const active = motor === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`clw-mode-btn ${active ? 'clw-mode-btn-active' : ''}`}
+                  onClick={() => {
+                    setMotor(option);
+                    if (showSwitchToCld1 && option === 'cld1-v2') {
+                      setErrorText(null);
+                      setErrorCode(null);
+                      setStatus(result || decompResult ? 'sucesso' : 'vazio');
+                    }
+                  }}
+                  disabled={status === 'processando'}
+                >
+                  {copy.motorOpcoes[option]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="clw-mode-hint">{copy.motorHints[motor]}</p>
+      </div>
+
       <div className="clw-actions">
         <button
           type="button"
@@ -641,6 +755,17 @@ export function CompressorWidget({
           <div className="clw-banner clw-banner-error" role="alert">
             <div>
               <p className="clw-banner-body">{errorText}</p>
+              {showSwitchToCld1 && (
+                <div className="clw-banner-actions">
+                  <button
+                    type="button"
+                    className="clw-btn clw-btn-sm"
+                    onClick={handleSwitchToCld1V2}
+                  >
+                    {copy.btnUsarCld1V2}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -682,7 +807,7 @@ export function CompressorWidget({
           </div>
 
           <p className="clw-note">
-            {decompResult.checksumVerificado ? copy.notaChecksumV2 : copy.notaChecksumV1}
+            <strong>{getFormatBadge(decompResult)}</strong> · {getChecksumNote(decompResult)}
           </p>
 
           {decompResult.modo === 'raw' && (
@@ -816,6 +941,7 @@ export function CompressorWidget({
               </p>
               <p className="clw-metric-sub">
                 {formatNum(result.tamanhoComprimido, idioma)} {copy.bytesUnidade}
+                <span className="clw-format-tag">{getFormatBadge(result)}</span>
               </p>
             </div>
 
@@ -979,15 +1105,46 @@ export function CompressorWidget({
             )}
           </div>
 
-          {/* Inspetor de dicionário resumido */}
-          <details className="clw-inspector">
-            <summary className="clw-inspector-summary">
-              <span>{copy.inspectorTitulo}</span>
-              <span className="clw-mono" style={{ fontWeight: 500, fontSize: 12 }}>
-                {result.stats.dictionaryCount} · {formatBytesLocal(result.stats.dictionaryBytes, idioma)}
-              </span>
-            </summary>
-            <div className="clw-inspector-body">
+          {/* Inspetor de dicionário (CLD1 v2) ou estrutura do contêiner (CLD1 v3) */}
+          {result.versao === 3 ? (
+            <details className="clw-inspector">
+              <summary className="clw-inspector-summary">
+                <span>{copy.v3DetalhesTitulo}</span>
+                <span className="clw-mono" style={{ fontWeight: 500, fontSize: 12 }}>
+                  {getFormatBadge(result)}
+                </span>
+              </summary>
+              <div className="clw-inspector-body">
+                <div className="clw-inspector-stats">
+                  <div>
+                    <span className="clw-stat-label">{copy.inspectorCabecalho}</span>
+                    <span className="clw-stat-value">
+                      {formatNum(result.stats.headerBytes, idioma)} B
+                    </span>
+                  </div>
+                  <div>
+                    <span className="clw-stat-label">{copy.v3PayloadZstd}</span>
+                    <span className="clw-stat-value">
+                      {formatNum(result.stats.streamBytes, idioma)} B
+                    </span>
+                  </div>
+                  <div>
+                    <span className="clw-stat-label">{copy.v3RodapeSha256}</span>
+                    <span className="clw-stat-value">32 B</span>
+                  </div>
+                </div>
+                <p className="clw-note">{copy.v3SemDicionarioNota}</p>
+              </div>
+            </details>
+          ) : (
+            <details className="clw-inspector">
+              <summary className="clw-inspector-summary">
+                <span>{copy.inspectorTitulo}</span>
+                <span className="clw-mono" style={{ fontWeight: 500, fontSize: 12 }}>
+                  {result.stats.dictionaryCount} · {formatBytesLocal(result.stats.dictionaryBytes, idioma)}
+                </span>
+              </summary>
+              <div className="clw-inspector-body">
               <div className="clw-bar-track" aria-hidden="true">
                 <div
                   className="clw-bar-fill-hdr"
@@ -1088,14 +1245,11 @@ export function CompressorWidget({
                   <p className="clw-note">{copy.inspectorPreviaBinaria}</p>
                 )}
               </div>
-            </div>
-          </details>
+              </div>
+            </details>
+          )}
 
-          <p className="clw-note">
-            {result.checksumVerificado === false || result.versao === 1
-              ? copy.notaChecksumV1
-              : copy.notaChecksumV2}
-          </p>
+          <p className="clw-note">{getChecksumNote(result)}</p>
         </div>
       )}
 

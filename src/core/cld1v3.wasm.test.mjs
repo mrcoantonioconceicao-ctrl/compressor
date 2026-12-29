@@ -48,40 +48,49 @@ function randInt(rng, min, max) {
 // T-14 e T-15 reais exigem o binário WASM compilado em crates/motor-poc/pkg/motor_poc.js.
 // Sem o .wasm, são explicitamente PULADOS (nunca simulados).
 describe.skipIf(!HAS_REAL_WASM)('CLD1 v3 com motor Rust/WASM real (T-14 e T-15)', () => {
-  test('T-14: round-trip v3 nos modos rapido (3) e forte (19) sobre os 3 corpora (seed 20261228)', async () => {
-    const corpora = generateCorpora();
-    expect(realWasmEngine).not.toBeNull();
+  // Timeout explícito de 30s (F1-02): zstd nível 19 sobre os 3 corpora leva ~6s localmente
+  // e excede o timeout padrão de 5s do Vitest sob carga no CI.
+  test(
+    'T-14: round-trip v3 nos modos rapido (3) e forte (19) sobre os 3 corpora (seed 20261228)',
+    async () => {
+      const corpora = generateCorpora();
+      expect(realWasmEngine).not.toBeNull();
 
-    for (const corpus of corpora) {
-      for (const modo of ['rapido', 'forte']) {
-        const res = await comprimirV3(corpus.bytes, { modo, motor: realWasmEngine });
-        expect(res.versao).toBe(3);
-        expect(res.codec).toBe('zstd');
-        expect(res.modo).toBe(modo);
-        expect(res.nivelZstd).toBe(CLD1_V3_NIVEIS[modo]);
-        expect(res.checksumVerificado).toBe(true);
-        expect(res.roundTripOk).toBe(true);
-        expect(res.sha256).toBe(corpus.sha256);
+      for (const corpus of corpora) {
+        for (const modo of ['rapido', 'forte']) {
+          const res = await comprimirV3(corpus.bytes, { modo, motor: realWasmEngine });
+          expect(res.versao).toBe(3);
+          expect(res.codec).toBe('zstd');
+          expect(res.modo).toBe(modo);
+          expect(res.nivelZstd).toBe(CLD1_V3_NIVEIS[modo]);
+          expect(res.checksumVerificado).toBe(true);
+          expect(res.roundTripOk).toBe(true);
+          expect(res.sha256).toBe(corpus.sha256);
 
-        const dec = await descomprimirV3(res.bytes, { motor: realWasmEngine });
-        expect(dec.versao).toBe(3);
-        expect(dec.modo).toBe(modo);
-        expect(dec.checksumVerificado).toBe(true);
-        expect(dec.sha256).toBe(corpus.sha256);
-        expect(await sha256Hex(dec.bytes)).toBe(corpus.sha256);
-        expect(bytesEqual(dec.bytes, corpus.bytes)).toBe(true);
+          const dec = await descomprimirV3(res.bytes, { motor: realWasmEngine });
+          expect(dec.versao).toBe(3);
+          expect(dec.modo).toBe(modo);
+          expect(dec.checksumVerificado).toBe(true);
+          expect(dec.sha256).toBe(corpus.sha256);
+          expect(await sha256Hex(dec.bytes)).toBe(corpus.sha256);
+          expect(bytesEqual(dec.bytes, corpus.bytes)).toBe(true);
 
-        const ver = await verificarV3(res.bytes, { motor: realWasmEngine });
-        expect(ver.valido).toBe(true);
-        expect(ver.versao).toBe(3);
-        expect(ver.codec).toBe('zstd');
-        expect(ver.modo).toBe(modo);
-        expect(ver.checksumVerificado).toBe(true);
+          const ver = await verificarV3(res.bytes, { motor: realWasmEngine });
+          expect(ver.valido).toBe(true);
+          expect(ver.versao).toBe(3);
+          expect(ver.codec).toBe('zstd');
+          expect(ver.modo).toBe(modo);
+          expect(ver.checksumVerificado).toBe(true);
+        }
       }
-    }
-  });
+    },
+    30_000
+  );
 
-  test('T-15: mutation fuzz no v3 com motor Rust/WASM real (>=10.000 mutações de 1–4 bits, 0 alteradas aceitas)', () => {
+  // Timeout explícito de 30s (F1-02): 12.000 mutações + chamadas WASM podem ultrapassar 5s no CI.
+  test(
+    'T-15: mutation fuzz no v3 com motor Rust/WASM real (>=10.000 mutações de 1–4 bits, 0 alteradas aceitas)',
+    () => {
     expect(realWasmEngine).not.toBeNull();
     const sample = encoder.encode(
       JSON.stringify(
@@ -127,7 +136,9 @@ describe.skipIf(!HAS_REAL_WASM)('CLD1 v3 com motor Rust/WASM real (T-14 e T-15)'
     console.info(
       `[T-15 v3 WASM real fuzz] mutações=${mutations} rejeitadas=${rejected} idênticas=${identical} alteradas_aceitas=${alteredAccepted}`
     );
-    expect(rejected + identical + alteredAccepted).toBe(mutations);
-    expect(alteredAccepted).toBe(0);
-  });
+      expect(rejected + identical + alteredAccepted).toBe(mutations);
+      expect(alteredAccepted).toBe(0);
+    },
+    30_000
+  );
 });
