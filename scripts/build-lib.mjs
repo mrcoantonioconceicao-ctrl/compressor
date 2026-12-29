@@ -8,8 +8,8 @@ import { build } from 'vite';
 import { buildWorkerCode } from './build-embed.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
-const outDir = path.resolve(rootDir, 'dist-lib');
+export const rootDir = path.resolve(__dirname, '..');
+export const libOutDir = path.resolve(rootDir, 'dist-lib');
 const widgetCssPath = path.resolve(rootDir, 'src/widget/widget.css');
 
 const REACT_EXTERNALS = [
@@ -55,19 +55,27 @@ export function createDefaultWorker() {
   };
 }
 
-async function buildEntry({ name, entry, plugins = [], external = [], define = {} }) {
+async function buildEntry({
+  name,
+  entry,
+  targetDir,
+  logLevel = 'warn',
+  plugins = [],
+  external = [],
+  define = {},
+}) {
   await build({
     root: rootDir,
     configFile: false,
     mode: 'production',
-    logLevel: 'warn',
+    logLevel,
     plugins,
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),
       ...define,
     },
     build: {
-      outDir,
+      outDir: targetDir,
       emptyOutDir: false,
       minify: true,
       sourcemap: false,
@@ -124,14 +132,19 @@ function postProcessDeclarations(typesDir) {
   }
 }
 
-function generateDeclarations() {
+function generateDeclarations(targetDir) {
+  const typesDir = path.join(targetDir, 'types');
   const tscBin = path.resolve(rootDir, 'node_modules/typescript/bin/tsc');
-  execFileSync(process.execPath, [tscBin, '-p', path.resolve(rootDir, 'tsconfig.lib.json')], {
-    cwd: rootDir,
-    stdio: 'inherit',
-  });
+  execFileSync(
+    process.execPath,
+    [tscBin, '-p', path.resolve(rootDir, 'tsconfig.lib.json'), '--outDir', typesDir],
+    {
+      cwd: rootDir,
+      stdio: 'inherit',
+    }
+  );
 
-  postProcessDeclarations(path.join(outDir, 'types'));
+  postProcessDeclarations(typesDir);
 
   const entries = [
     { name: 'index', target: './types/lib/index.js' },
@@ -141,13 +154,13 @@ function generateDeclarations() {
 
   for (const { name, target } of entries) {
     const content = `export * from '${target}';\n`;
-    fs.writeFileSync(path.join(outDir, `${name}.d.ts`), content, 'utf8');
-    fs.writeFileSync(path.join(outDir, `${name}.d.cts`), content, 'utf8');
+    fs.writeFileSync(path.join(targetDir, `${name}.d.ts`), content, 'utf8');
+    fs.writeFileSync(path.join(targetDir, `${name}.d.cts`), content, 'utf8');
   }
 }
 
-function reportSize(relPath) {
-  const fullPath = path.join(outDir, relPath);
+function reportSize(targetDir, relPath) {
+  const fullPath = path.join(targetDir, relPath);
   const raw = fs.readFileSync(fullPath);
   const gz = zlib.gzipSync(raw);
   console.log(
@@ -155,10 +168,14 @@ function reportSize(relPath) {
   );
 }
 
-async function main() {
+export async function buildLib({
+  targetDir = libOutDir,
+  logLevel = 'warn',
+  quiet = false,
+} = {}) {
   process.env.NODE_ENV = 'production';
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  fs.mkdirSync(targetDir, { recursive: true });
 
   const workerCode = await buildWorkerCode();
   const widgetCss = fs.readFileSync(widgetCssPath, 'utf8');
@@ -167,12 +184,16 @@ async function main() {
   await buildEntry({
     name: 'index',
     entry: 'src/lib/index.ts',
+    targetDir,
+    logLevel,
   });
 
   // 2. Componente React — React external (peerDependency), sem import mágico de CSS
   await buildEntry({
     name: 'react',
     entry: 'src/lib/react.ts',
+    targetDir,
+    logLevel,
     plugins: [libVirtualStubsPlugin(), react()],
     external: REACT_EXTERNALS,
     define: {
@@ -184,6 +205,8 @@ async function main() {
   await buildEntry({
     name: 'embed',
     entry: 'src/lib/embed.ts',
+    targetDir,
+    logLevel,
     plugins: [libVirtualStubsPlugin(), react()],
     external: REACT_EXTERNALS,
     define: {
@@ -193,32 +216,39 @@ async function main() {
   });
 
   // 4. CSS explícito para consumidores de compressor-lossless/react
-  fs.copyFileSync(widgetCssPath, path.join(outDir, 'styles.css'));
+  fs.copyFileSync(widgetCssPath, path.join(targetDir, 'styles.css'));
 
   // 5. Declarações TypeScript (.d.ts / .d.cts)
-  generateDeclarations();
+  generateDeclarations(targetDir);
 
   // Confirma que o núcleo puro não vazou React nem CSS
-  const coreJs = fs.readFileSync(path.join(outDir, 'index.js'), 'utf8');
+  const coreJs = fs.readFileSync(path.join(targetDir, 'index.js'), 'utf8');
   if (/\bfrom\s*["']react|createRoot|\.clw-root/.test(coreJs)) {
-    throw new Error('Falha de isolamento: dist-lib/index.js contém referência a React ou CSS.');
+    throw new Error('Falha de isolamento: index.js contém referência a React ou CSS.');
   }
 
-  console.log('Biblioteca gerada em dist-lib/:');
-  for (const file of [
-    'index.js',
-    'index.cjs',
-    'react.js',
-    'react.cjs',
-    'embed.js',
-    'embed.cjs',
-    'styles.css',
-  ]) {
-    reportSize(file);
+  if (!quiet) {
+    console.log(`Biblioteca gerada em ${path.relative(rootDir, targetDir) || targetDir}/:`);
+    for (const file of [
+      'index.js',
+      'index.cjs',
+      'react.js',
+      'react.cjs',
+      'embed.js',
+      'embed.cjs',
+      'styles.css',
+    ]) {
+      reportSize(targetDir, file);
+    }
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  buildLib().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

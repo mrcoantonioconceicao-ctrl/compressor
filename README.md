@@ -286,6 +286,7 @@ npm run dev
 | `npm run build:embed` | Gera o bundle único embutível em `dist-embed/compressor-widget.js` |
 | `npm run check:embed` | Falha (exit 1) se `dist-embed/compressor-widget.js` estiver ausente ou dessincronizado do fonte |
 | `npm run build:lib` | Gera a biblioteca npm em `dist-lib/` (ESM, CJS, `.d.ts`, `.d.cts` e `styles.css`) |
+| `npm run check:lib` | Falha (exit 1) se `dist-lib/` estiver ausente, com arquivos extras/faltantes ou dessincronizado do fonte |
 | `npm run preview` | Serve localmente a build de produção |
 | `npm run clean` | Remove os diretórios de build (`dist`, `dist-embed` e `dist-lib`) |
 

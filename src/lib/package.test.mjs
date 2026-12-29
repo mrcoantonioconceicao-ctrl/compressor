@@ -211,4 +211,41 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
     expect(embedBundle.length).toBeGreaterThan(1000);
     expect(embedBundle).not.toContain('CompressorWidgetBundle');
   });
+
+  it('T-10: tarball npm contem apenas arquivos da allowlist (dist-lib, dist-embed, README.md, LICENSE, package.json)', () => {
+    const raw = execFileSync('npm', ['pack', '--dry-run', '--json'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(raw);
+    expect(Array.isArray(parsed) && parsed.length > 0).toBe(true);
+
+    const files = parsed[0].files.map((entry) => entry.path.replace(/\\/g, '/'));
+    expect(files.length).toBeGreaterThan(0);
+
+    const exactAllowed = new Set(['README.md', 'LICENSE', 'package.json']);
+    const isAllowed = (filePath) =>
+      exactAllowed.has(filePath) ||
+      filePath.startsWith('dist-lib/') ||
+      filePath.startsWith('dist-embed/');
+
+    const unexpected = files.filter((filePath) => !isAllowed(filePath));
+    expect(unexpected, `arquivos fora da allowlist: ${unexpected.join(', ')}`).toEqual([]);
+
+    // Garante explicitamente que itens sensíveis/fontes/testes não entraram
+    for (const filePath of files) {
+      expect(filePath).not.toMatch(/^(src|scripts)\//);
+      expect(filePath).not.toMatch(/(^|\/)\.env/);
+      expect(filePath).not.toBe('metadata.json');
+      expect(filePath).not.toBe('ci.yml');
+      expect(filePath).not.toMatch(/\.test\./);
+    }
+
+    // Confirma presença de todas as raízes obrigatórias da allowlist
+    expect(files).toContain('README.md');
+    expect(files).toContain('LICENSE');
+    expect(files).toContain('package.json');
+    expect(files.some((f) => f.startsWith('dist-lib/'))).toBe(true);
+    expect(files.some((f) => f.startsWith('dist-embed/'))).toBe(true);
+  });
 });

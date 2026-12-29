@@ -798,5 +798,21 @@ describe('Segurança avançada, fronteiras e fuzzing (T-01 a T-04)', () => {
     expectSecurityError(() => decodeLossless(buildWithDist(overWindow)), 'INVALID_SEQUENCE_REF');
     expectSecurityError(() => decodeLossless(buildWithDist(0)), 'INVALID_SEQUENCE_REF');
   });
+
+  test('T-11: orcamento de performance adversarial — encode de 200 mil tokens unicos < 5s', () => {
+    const uniqueCount = 200_000;
+    const parts: string[] = new Array(uniqueCount);
+    for (let i = 0; i < uniqueCount; i++) {
+      parts[i] = `u${i}`;
+    }
+    const input = encoder.encode(parts.join(' '));
+
+    const start = performance.now();
+    const encoded = encodeLossless(input);
+    const elapsedMs = performance.now() - start;
+
+    expect(encoded.bytes.byteLength).toBeGreaterThan(0);
+    expect(elapsedMs, `encode adversarial levou ${elapsedMs.toFixed(1)} ms (>= 5000 ms)`).toBeLessThan(5_000);
+  }, 15_000);
 });
 

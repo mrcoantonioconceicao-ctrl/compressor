@@ -90,6 +90,7 @@
     "build:embed": "node scripts/build-embed.mjs",
     "build:lib": "node scripts/build-lib.mjs",
     "check:embed": "node scripts/check-embed.mjs",
+    "check:lib": "node scripts/check-lib.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-embed dist-lib",
     "lint": "tsc --noEmit",
