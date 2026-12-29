@@ -517,4 +517,76 @@ describe('<CompressorWidget />', () => {
       expect(msg).toContain("worker-src 'self' blob:");
     });
   });
+
+  test('exibe nota honesta de checksum CLD1 v2 na compressão e v1 legado na descompressão (pt-BR/en)', async () => {
+    const { rerender } = render(<CompressorWidget idioma="pt-BR" />);
+
+    fireEvent.change(screen.getByLabelText('Texto ou JSON para comprimir'), {
+      target: { value: '{"a":1}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+
+    const w = createdWorkers[0];
+    const req = w.lastRequest();
+    act(() => {
+      w.emitMessage(
+        makeCompressResponse(req!.id, {
+          versao: 2,
+          checksumVerificado: true,
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/CLD1 v2: checksum SHA-256 de 32 bytes embutido e verificado/)
+      ).toBeTruthy();
+    });
+
+    rerender(<CompressorWidget idioma="en" />);
+    expect(
+      screen.getByText(/CLD1 v2: embedded 32-byte SHA-256 checksum verified/)
+    ).toBeTruthy();
+
+    // Abrir arquivo CLD1 v1 legado deve indicar ausência de checksum embutido
+    const v1File = new File(
+      [new Uint8Array([0x43, 0x4c, 0x44, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00])],
+      'legado.cljson',
+      { type: 'application/octet-stream' }
+    );
+    fireEvent.change(screen.getByLabelText('Open .cljson'), {
+      target: { files: [v1File] },
+    });
+
+    await waitFor(() => {
+      expect(w.lastRequest()?.tipo).toBe('descomprimir');
+    });
+    act(() => {
+      w.emitMessage({
+        id: w.lastRequest()!.id,
+        tipo: 'resultado-descomprimir',
+        payload: {
+          buffer: new Uint8Array(0).buffer,
+          texto: '',
+          tamanhoComprimido: 9,
+          tamanhoOriginal: 0,
+          modo: 'text',
+          versao: 1,
+          checksumVerificado: false,
+          sha256: 'e'.repeat(64),
+          tempoDescompressaoMs: 0.2,
+          dicionarioEntradas: 0,
+          refDicionario: 0,
+          refSequencia: 0,
+          literais: 0,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/CLD1 v1 \(legacy\): no embedded checksum/)
+      ).toBeTruthy();
+    });
+  });
 });

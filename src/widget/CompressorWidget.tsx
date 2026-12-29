@@ -239,6 +239,8 @@ export function CompressorWidget({
         taxa: payload.taxa,
         economiaPercentual: payload.economiaPercentual,
         modo: payload.modo,
+        versao: payload.versao,
+        checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         sha256Restaurado: payload.sha256Restaurado,
         roundTripOk: payload.roundTripOk,
@@ -290,6 +292,8 @@ export function CompressorWidget({
         tamanhoComprimido: payload.tamanhoComprimido,
         tamanhoOriginal: payload.tamanhoOriginal,
         modo: payload.modo,
+        versao: payload.versao,
+        checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         tempoDescompressaoMs: payload.tempoDescompressaoMs,
         dicionarioEntradas: payload.dicionarioEntradas,
@@ -676,6 +680,10 @@ export function CompressorWidget({
             <span className="clw-hash-label">{copy.decompShaLabel}</span>
             <code className="clw-hash-value">{decompResult.sha256}</code>
           </div>
+
+          <p className="clw-note">
+            {decompResult.checksumVerificado ? copy.notaChecksumV2 : copy.notaChecksumV1}
+          </p>
 
           {decompResult.modo === 'raw' && (
             <div className="clw-banner clw-banner-warn" role="status">
@@ -1083,7 +1091,11 @@ export function CompressorWidget({
             </div>
           </details>
 
-          <p className="clw-note">{copy.notaChecksumV1}</p>
+          <p className="clw-note">
+            {result.checksumVerificado === false || result.versao === 1
+              ? copy.notaChecksumV1
+              : copy.notaChecksumV2}
+          </p>
         </div>
       )}
 

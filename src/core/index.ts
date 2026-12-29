@@ -124,6 +124,8 @@ export async function comprimir(
     taxa: calcTaxa(inputBytes.byteLength, encoded.bytes.byteLength),
     economiaPercentual: calcEconomia(inputBytes.byteLength, encoded.bytes.byteLength),
     modo: encoded.stats.mode,
+    versao: decoded.version,
+    checksumVerificado: decoded.checksumVerified,
     sha256: shaOriginal,
     sha256Restaurado: shaRestaurado,
     roundTripOk,
@@ -155,6 +157,8 @@ export async function descomprimir(bytes: Uint8Array): Promise<ResultadoDescompr
     tamanhoComprimido: bytes.byteLength,
     tamanhoOriginal: decoded.bytes.byteLength,
     modo: decoded.mode,
+    versao: decoded.version,
+    checksumVerificado: decoded.checksumVerified,
     sha256,
     tempoDescompressaoMs: decoded.timeMs,
     dicionarioEntradas: decoded.dictionaryCount,
@@ -165,13 +169,12 @@ export async function descomprimir(bytes: Uint8Array): Promise<ResultadoDescompr
 }
 
 /**
- * Verifica a validade estrutural de um buffer CLD1 sem lançar exceções e devolve
- * o SHA-256 dos bytes restaurados para comparação externa.
+ * Verifica a validade estrutural e o checksum embutido (CLD1 v2) sem lançar exceções.
  *
- * Limitação conhecida (CLD1 v1): o contêiner binário não embute checksum/assinatura
- * própria dentro do arquivo. Portanto, alterações de bit que continuem produzindo
- * um fluxo estruturalmente válido (ex.: dentro de um literal ou entrada do dicionário)
- * só são detectadas comparando o campo `sha256` retornado com o hash original salvo.
+ * - CLD1 v2: `valido: true` somente quando estrutura E SHA-256 embutido (32 bytes)
+ *   conferem (`checksumVerificado: true`).
+ * - CLD1 v1 (legado): continua aceito e decodificado estruturalmente, porém com
+ *   `checksumVerificado: false` (não possui checksum embutido).
  */
 export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao> {
   const start = performance.now();
@@ -181,6 +184,7 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
     return {
       valido: false,
       estruturaValida: false,
+      checksumVerificado: false,
       formato: 'desconhecido',
       tamanhoComprimido: bytes.byteLength,
       tempoVerificacaoMs: performance.now() - start,
@@ -189,13 +193,19 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
     };
   }
 
+  const versionByte = bytes.byteLength >= 5 ? bytes[4] : undefined;
+  const versao = versionByte === 1 || versionByte === 2 ? versionByte : undefined;
+
   try {
     const decoded = decodeLossless(bytes);
     const sha256 = await sha256Hex(decoded.bytes);
+    const checksumOk = decoded.version === 2 ? decoded.checksumVerified : true;
     return {
-      valido: true,
+      valido: checksumOk,
       estruturaValida: true,
+      checksumVerificado: decoded.checksumVerified,
       formato: 'CLD1',
+      versao: decoded.version,
       modo: decoded.mode,
       tamanhoComprimido: bytes.byteLength,
       tamanhoOriginal: decoded.bytes.byteLength,
@@ -206,7 +216,9 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
     return {
       valido: false,
       estruturaValida: false,
+      checksumVerificado: false,
       formato: 'CLD1',
+      versao,
       tamanhoComprimido: bytes.byteLength,
       tempoVerificacaoMs: performance.now() - start,
       codigoErro: err instanceof CodecSecurityError ? err.code : 'DECODE_ERROR',
@@ -216,6 +228,7 @@ export async function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao
 }
 
 export {
+  CLD1_CHECKSUM_BYTES,
   CODEC_LIMITS,
   CodecSecurityError,
   decodeLossless,
@@ -239,6 +252,7 @@ export {
 export type { StreamTimingResult } from './gzip';
 
 export { bytesEqual, measureUtf8Bytes, sha256Hex } from './hash';
+export { sha256BytesSync } from './sha256Sync';
 
 export type {
   DadoEntrada,

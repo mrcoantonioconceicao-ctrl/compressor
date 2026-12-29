@@ -1,3 +1,5 @@
+import { sha256BytesSync } from './sha256Sync';
+
 export type CodecMode = 'json' | 'text' | 'raw';
 
 export interface DictionaryEntryInfo {
@@ -11,11 +13,13 @@ export interface DictionaryEntryInfo {
 
 export interface EncodeStats {
   mode: CodecMode;
+  version?: 1 | 2;
   originalBytes: number;
   compressedBytes: number;
   headerBytes: number;
   dictionaryBytes: number;
   streamBytes: number;
+  checksumBytes?: number;
   totalTokens: number;
   dictionaryCount: number;
   dictRefCount: number;
@@ -34,6 +38,8 @@ export interface EncodeResult {
 export interface DecodeResult {
   bytes: Uint8Array;
   mode: CodecMode;
+  version: 1 | 2;
+  checksumVerified: boolean;
   dictionaryCount: number;
   dictRefCount: number;
   seqRefCount: number;
@@ -63,7 +69,9 @@ export class CodecSecurityError extends Error {
 }
 
 const MAGIC = new Uint8Array([0x43, 0x4c, 0x44, 0x31]); // "CLD1"
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION_V1 = 1;
+const FORMAT_VERSION_V2 = 2;
+export const CLD1_CHECKSUM_BYTES = 32; // SHA-256 em rodapé (32 bytes) no v2
 const MODE_RAW = 0x00;
 const MODE_JSON = 0x01;
 const MODE_TEXT = 0x02;
@@ -484,23 +492,28 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
     text = null;
   }
 
+  const checksum = sha256BytesSync(originalBytes);
+
   const encodeRawFallback = (): EncodeResult => {
-    const writer = new ByteWriter(6 + originalBytes.length);
+    const writer = new ByteWriter(6 + originalBytes.length + CLD1_CHECKSUM_BYTES);
     writer.writeBytes(MAGIC);
-    writer.writeByte(FORMAT_VERSION);
+    writer.writeByte(FORMAT_VERSION_V2);
     writer.writeByte(MODE_RAW);
     writer.writeVarint(originalBytes.length);
     writer.writeBytes(originalBytes);
+    writer.writeBytes(checksum);
     const out = writer.toUint8Array();
     return {
       bytes: out,
       stats: {
         mode: 'raw',
+        version: 2,
         originalBytes: originalBytes.length,
         compressedBytes: out.length,
-        headerBytes: out.length - originalBytes.length,
+        headerBytes: out.length - originalBytes.length - CLD1_CHECKSUM_BYTES,
         dictionaryBytes: 0,
         streamBytes: originalBytes.length,
+        checksumBytes: CLD1_CHECKSUM_BYTES,
         totalTokens: 0,
         dictionaryCount: 0,
         dictRefCount: 0,
@@ -642,9 +655,9 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
   }
 
   // Write header + dictionary
-  const writer = new ByteWriter(Math.max(256, originalBytes.length));
+  const writer = new ByteWriter(Math.max(256, originalBytes.length) + CLD1_CHECKSUM_BYTES);
   writer.writeBytes(MAGIC);
-  writer.writeByte(FORMAT_VERSION);
+  writer.writeByte(FORMAT_VERSION_V2);
   writer.writeByte(mode === 'json' ? MODE_JSON : MODE_TEXT);
   writer.writeVarint(originalBytes.length);
   const headerBytes = writer.length;
@@ -768,18 +781,24 @@ export function encodeLossless(originalBytes: Uint8Array): EncodeResult {
     idx++;
   }
 
+  const streamEnd = writer.length;
+  const streamBytes = streamEnd - streamStart;
+
+  // Rodapé CLD1 v2: SHA-256 (32 bytes) dos bytes originais para verificação autossuficiente
+  writer.writeBytes(checksum);
   const outBytes = writer.toUint8Array();
-  const streamBytes = outBytes.length - streamStart;
 
   return {
     bytes: outBytes,
     stats: {
       mode,
+      version: 2,
       originalBytes: originalBytes.length,
       compressedBytes: outBytes.length,
       headerBytes,
       dictionaryBytes,
       streamBytes,
+      checksumBytes: CLD1_CHECKSUM_BYTES,
       totalTokens: tokens.length,
       dictionaryCount: dictEntries.length,
       dictRefCount,
@@ -803,12 +822,45 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
     throw new CodecSecurityError('INVALID_MAGIC', 'Formato inválido: cabeçalho CLD1 não encontrado.');
   }
 
-  const reader = new ByteReader(compressedBytes);
-  reader.readSlice(4); // MAGIC
-  const version = reader.readByte();
-  if (version !== FORMAT_VERSION) {
-    throw new CodecSecurityError('UNSUPPORTED_VERSION', `Versão não suportada: ${version}.`);
+  const versionByte = compressedBytes[4];
+  if (versionByte !== FORMAT_VERSION_V1 && versionByte !== FORMAT_VERSION_V2) {
+    throw new CodecSecurityError('UNSUPPORTED_VERSION', `Versão não suportada: ${versionByte}.`);
   }
+  const version: 1 | 2 = versionByte === FORMAT_VERSION_V2 ? 2 : 1;
+
+  let expectedChecksum: Uint8Array | null = null;
+  let bodyBytes = compressedBytes;
+  if (version === 2) {
+    if (compressedBytes.byteLength < 6 + CLD1_CHECKSUM_BYTES) {
+      throw new CodecSecurityError(
+        'TRUNCATED_INPUT',
+        'Arquivo CLD1 v2 truncado: rodapé SHA-256 de 32 bytes ausente.'
+      );
+    }
+    const footerOffset = compressedBytes.byteLength - CLD1_CHECKSUM_BYTES;
+    expectedChecksum = compressedBytes.subarray(footerOffset);
+    bodyBytes = compressedBytes.subarray(0, footerOffset);
+  }
+
+  const verifyChecksumIfPresent = (decodedBytes: Uint8Array): boolean => {
+    if (!expectedChecksum) return false;
+    const actualChecksum = sha256BytesSync(decodedBytes);
+    let diff = 0;
+    for (let i = 0; i < CLD1_CHECKSUM_BYTES; i++) {
+      diff |= actualChecksum[i] ^ expectedChecksum[i];
+    }
+    if (diff !== 0) {
+      throw new CodecSecurityError(
+        'CHECKSUM_MISMATCH',
+        'Checksum SHA-256 embutido não corresponde ao conteúdo descomprimido.'
+      );
+    }
+    return true;
+  };
+
+  const reader = new ByteReader(bodyBytes);
+  reader.readSlice(4); // MAGIC
+  reader.readByte(); // VERSION (já validado acima)
 
   const modeByte = reader.readByte();
   if (modeByte !== MODE_RAW && modeByte !== MODE_JSON && modeByte !== MODE_TEXT) {
@@ -837,9 +889,12 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
     if (reader.remaining !== 0) {
       throw new CodecSecurityError('TRAILING_BYTES', 'Bytes excedentes inesperados ao final do arquivo.');
     }
+    const checksumVerified = verifyChecksumIfPresent(raw);
     return {
       bytes: raw,
       mode: 'raw',
+      version,
+      checksumVerified,
       dictionaryCount: 0,
       dictRefCount: 0,
       seqRefCount: 0,
@@ -1024,9 +1079,13 @@ export function decodeLossless(compressedBytes: Uint8Array): DecodeResult {
     writePos += chunk.length;
   }
 
+  const checksumVerified = verifyChecksumIfPresent(out);
+
   return {
     bytes: out,
     mode,
+    version,
+    checksumVerified,
     dictionaryCount: dictCount,
     dictRefCount,
     seqRefCount,

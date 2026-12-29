@@ -47,6 +47,8 @@ export interface ResultadoCompressao {
   /** Economia percentual `((original - comprimido) / original) * 100`. Valores negativos indicam crescimento. */
   economiaPercentual: number;
   modo: CodecMode;
+  versao?: 1 | 2;
+  checksumVerificado?: boolean;
   /** SHA-256 hexadecimal dos bytes originais. */
   sha256: string;
   /** SHA-256 hexadecimal dos bytes obtidos após descompressão imediata (round-trip). */
@@ -69,6 +71,8 @@ export interface ResultadoDescompressao {
   tamanhoComprimido: number;
   tamanhoOriginal: number;
   modo: CodecMode;
+  versao?: 1 | 2;
+  checksumVerificado?: boolean;
   sha256: string;
   tempoDescompressaoMs: number;
   dicionarioEntradas: number;
@@ -81,16 +85,20 @@ export interface ResultadoDescompressao {
  * Resultado retornado por `verificar(bytes)`.
  * Não lança exceção em dados corrompidos ou inválidos: relata o erro de forma estruturada.
  *
- * Atenção: como o formato CLD1 v1 não embute checksum interno, `estruturaValida: true`
- * indica apenas que o contêiner é estruturalmente decodificável sob `CODEC_LIMITS` sem
- * bytes excedentes — não prova igualdade contra um original desconhecido. Para provar
- * integridade bit a bit, compare o campo `sha256` com o hash original salvo.
+ * - CLD1 v2: embute SHA-256 (32 bytes) em rodapé. `valido: true` exige estrutura válida
+ *   E checksum conferindo (`checksumVerificado: true`).
+ * - CLD1 v1 (legado): não embute checksum interno (`checksumVerificado: false`).
+ *   `estruturaValida: true` indica apenas decodificação sem erros estruturais sob
+ *   `CODEC_LIMITS`; para provar integridade, compare `sha256` com o original salvo.
  */
 export interface ResultadoVerificacao {
   valido: boolean;
   /** `true` somente quando o arquivo CLD1 foi decodificado integralmente sem erros estruturais. */
   estruturaValida: boolean;
+  /** `true` somente para CLD1 v2 quando o SHA-256 embutido foi verificado e coincidiu. */
+  checksumVerificado: boolean;
   formato: 'CLD1' | 'desconhecido';
+  versao?: 1 | 2;
   modo?: CodecMode;
   tamanhoComprimido: number;
   tamanhoOriginal?: number;

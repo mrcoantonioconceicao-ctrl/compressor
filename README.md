@@ -26,7 +26,7 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
 - **Arquivos já comprimidos não encolhem:** formatos como **JPEG, PNG, MP4, MP3, ZIP** ou streams já passados por `gzip` não reduzem de tamanho e normalmente crescem alguns bytes pelo overhead do cabeçalho.
 - **Entradas pequenas ou com pouca repetição podem crescer:** o cabeçalho e a tabela do dicionário têm custo fixo em bytes; quando o resultado fica maior que a entrada, a taxa exibida é `< 1x` e a economia percentual é negativa.
 - **Não promete vencer `gzip` ou `zstd` em taxa:** o `CLD1` é um codec simples, inspecionável e educacional/verificável. Seu valor está em manter privacidade local, comprovar round-trip bit a bit via SHA-256 e permitir inspecionar o dicionário e as referências.
-- **Limitação conhecida do formato `CLD1` v1 (sem checksum embutido):** o contêiner binário `CLD1` não armazena um CRC/SHA-256 interno. Um *bit-flip* em cabeçalho, modo, `expectedLength`, varint ou opcode é rejeitado por `verificar(bytes)`, mas uma alteração de bit dentro de um payload literal ou entrada de dicionário que continue estruturalmente válida só é detectada comparando o `sha256` retornado com o hash original salvo.
+- **Integridade do formato `CLD1` v2 e compatibilidade `v1` (CMP-02 resolvido no v2):** todo arquivo novo gerado usa **`CLD1` v2**, que embute um **checksum SHA-256 de 32 bytes no rodapé** (+32 B de overhead). O decodificador valida sempre esse checksum em v2 e rejeita qualquer divergência com `CodecSecurityError('CHECKSUM_MISMATCH')`. Arquivos legados **`CLD1` v1** (sem checksum interno) continuam sendo abertos e verificados estruturalmente, porém retornam `checksumVerificado: false` — neles, compare o `sha256` exibido com o hash original salvo externamente.
 
 ---
 
@@ -42,7 +42,8 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
 ├── scripts/
 │   ├── build-embed.mjs               # Build dedicado que gera dist-embed/compressor-widget.js
 │   ├── build-lib.mjs                 # Build da biblioteca npm (ESM/CJS/.d.ts/.d.cts/styles.css)
-│   └── check-embed.mjs               # Verificação CI de drift do dist-embed/compressor-widget.js
+│   ├── check-embed.mjs               # Verificação CI de drift do dist-embed/compressor-widget.js
+│   └── check-lib.mjs                 # Verificação CI de drift do dist-lib/
 ├── tsconfig.json                     # Checagem estática (tsc --noEmit)
 ├── tsconfig.lib.json                 # Emissão de declarações .d.ts para dist-lib/types/
 ├── vite.config.ts                    # Configuração do Vite e Tailwind CSS v4
@@ -50,7 +51,8 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
     ├── core/                         # [FASE 0 - IMPLEMENTADO] Núcleo puro (zero React/DOM)
     │   ├── index.ts                  # API pública: comprimir, descomprimir, verificar e re-exports
     │   ├── types.ts                  # Tipos públicos em português
-    │   ├── cld1.ts                   # Codec CLD1 endurecido (CODEC_LIMITS, CodecSecurityError)
+    │   ├── cld1.ts                   # Codec CLD1 v2 (compatível v1), CODEC_LIMITS e CodecSecurityError
+    │   ├── sha256Sync.ts             # SHA-256 síncrono puro (FIPS 180-4) para o footer v2
     │   ├── gzip.ts                   # CompressionStream/DecompressionStream com teto em entrada e saída
     │   ├── hash.ts                   # sha256Hex, bytesEqual e measureUtf8Bytes
     │   └── core.test.ts              # Suíte de testes do núcleo e segurança (npm test / Vitest)
@@ -125,9 +127,9 @@ const restaurado = await descomprimir(resultado.bytes);
 
 | Função | Entrada | Retorno | Comportamento |
 | --- | --- | --- | --- |
-| `comprimir(dado, opcoes?)` | `string \| Uint8Array`, `{ compararGzip?: boolean }` | `Promise<ResultadoCompressao>` | Valida o limite UTF-8 real antes de codificar (`CODEC_LIMITS.MAX_DECODED_BYTES`), codifica em `CLD1`, executa round-trip imediato e compara `sha256` + `bytesEqual`. Lança `CodecSecurityError('ROUND_TRIP_MISMATCH')` se a verificação falhar (nunca devolve resultado não verificado). Se `compararGzip: true`, mede também `gzip` nativo quando suportado pelo ambiente. |
-| `descomprimir(bytes)` | `Uint8Array` | `Promise<ResultadoDescompressao>` | Decodifica sob `CODEC_LIMITS`, calcula `sha256` e tenta decodificação UTF-8 estrita (`texto: null` se os bytes não forem UTF-8 válido). Lança `CodecSecurityError` se inválido. |
-| `verificar(bytes)` | `Uint8Array` | `Promise<ResultadoVerificacao>` | Nunca lança exceção para entradas malformadas: retorna `valido`, `estruturaValida` (decodificável sem erros estruturais — não substitui comparação com hash original), `formato` (`'CLD1' \| 'desconhecido'`), `codigoErro`/`erro` e `sha256` quando estruturalmente decodificável. |
+| `comprimir(dado, opcoes?)` | `string \| Uint8Array`, `{ compararGzip?: boolean }` | `Promise<ResultadoCompressao>` | Valida o limite UTF-8 real antes de codificar (`CODEC_LIMITS.MAX_DECODED_BYTES`), codifica em `CLD1` v2 (com footer SHA-256 de 32 B), executa round-trip imediato e compara `sha256` + `bytesEqual`. Lança `CodecSecurityError('ROUND_TRIP_MISMATCH')` se a verificação falhar (nunca devolve resultado não verificado). Retorna `versao: 2` e `checksumVerificado: true`. Se `compararGzip: true`, mede também `gzip` nativo quando suportado pelo ambiente. |
+| `descomprimir(bytes)` | `Uint8Array` | `Promise<ResultadoDescompressao>` | Decodifica `CLD1` v2 (validando sempre o checksum SHA-256 embutido) e v1 legado (sem checksum interno) sob `CODEC_LIMITS`. Retorna `versao`, `checksumVerificado`, `sha256` e `texto` (`null` se não for UTF-8 válido). Lança `CodecSecurityError` se inválido ou se o checksum v2 divergir (`CHECKSUM_MISMATCH`). |
+| `verificar(bytes)` | `Uint8Array` | `Promise<ResultadoVerificacao>` | Nunca lança exceção para entradas malformadas: retorna `valido` (em v2 exige estrutura **e** checksum SHA-256 válidos), `estruturaValida`, `versao` (`1 \| 2`), `checksumVerificado` (`true` em v2 válido; `false` em v1 ou erro), `formato` (`'CLD1' \| 'desconhecido'`), `codigoErro`/`erro` e `sha256` quando decodificável. |
 
 > Em entradas vazias (`0` bytes), `taxa` e `economiaPercentual` retornam `0` (evitando divisão por zero).
 
@@ -159,9 +161,9 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `289.687 bytes` (**282,90 KB** | gzip: `86.995 bytes` / **84,96 KB**).
+- **Tamanho medido do bundle único:** `293.069 bytes` (**286,20 KB** | gzip: `88.502 bytes` / **86,43 KB**).
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
-- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`20.011 chars`) estão embutidos no próprio arquivo. Nenhuma requisição de rede, telemetria ou storage é executada.
+- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`22.965 chars`) estão embutidos no próprio arquivo. Nenhuma requisição de rede, telemetria ou storage é executada.
 
 ```html
 <div id="compressor"></div>
@@ -193,12 +195,12 @@ O pacote `compressor-lossless` está pronto para build e empacotamento local (`n
 
 | Subpath | Arquivo | Tamanho | Gzip | Observação |
 | --- | --- | --- | --- | --- |
-| `compressor-lossless` | `dist-lib/index.js` | `23.009 B` (22,47 KB) | `6.936 B` (6,77 KB) | Núcleo puro ESM (zero React/DOM/CSS) |
-| `compressor-lossless` | `dist-lib/index.cjs` | `18.281 B` (17,85 KB) | `6.065 B` (5,92 KB) | Núcleo puro CJS (zero React/DOM/CSS) |
-| `compressor-lossless/react` | `dist-lib/react.js` | `65.580 B` (64,04 KB) | `17.204 B` (16,80 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
-| `compressor-lossless/react` | `dist-lib/react.cjs` | `54.912 B` (53,63 KB) | `15.728 B` (15,36 KB) | Versão CJS |
-| `compressor-lossless/embed` | `dist-lib/embed.js` | `84.473 B` (82,49 KB) | `21.271 B` (20,77 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
-| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `72.609 B` (70,91 KB) | `19.659 B` (19,20 KB) | Versão CJS |
+| `compressor-lossless` | `dist-lib/index.js` | `26.874 B` (26,24 KB) | `8.394 B` (8,20 KB) | Núcleo puro ESM (zero React/DOM/CSS) |
+| `compressor-lossless` | `dist-lib/index.cjs` | `21.113 B` (20,62 KB) | `7.409 B` (7,24 KB) | Núcleo puro CJS (zero React/DOM/CSS) |
+| `compressor-lossless/react` | `dist-lib/react.js` | `69.049 B` (67,43 KB) | `18.808 B` (18,37 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `58.298 B` (56,93 KB) | `17.263 B` (16,86 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `87.942 B` (85,88 KB) | `22.885 B` (22,35 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `75.995 B` (74,21 KB) | `21.181 B` (20,68 KB) | Versão CJS |
 | `compressor-lossless/styles.css` | `dist-lib/styles.css` | `16.224 B` (15,84 KB) | `3.312 B` (3,23 KB) | CSS explícito (`.clw-*`) para consumidores React |
 
 Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
@@ -225,7 +227,7 @@ import { mount } from 'compressor-lossless/embed';
 
 1. **Cabeçalho**
    - `4 bytes`: assinatura mágica `CLD1` (`0x43 0x4C 0x44 0x31`)
-   - `1 byte`: versão do formato (`1`)
+   - `1 byte`: versão do formato (`2` padrão atual; `1` legado ainda suportado para leitura)
    - `1 byte`: modo (`0x00` bruto, `0x01` JSON, `0x02` texto)
    - `varint`: tamanho original em bytes
 
@@ -234,8 +236,8 @@ import { mount } from 'compressor-lossless/embed';
    - Para cada entrada: `varint(tamanho_em_bytes)` + bytes UTF-8 do token
    - Somente tokens com economia líquida positiva entram no dicionário. Os 128 mais frequentes usam referência curta de 1 byte.
 
-3. **Fluxo codificado** *(modos `0x01` e `0x02`)*
-   - `varint`: quantidade total de tokens a reconstruir
+3. **Fluxo codificado** *(modos `0x01` e `0x02`)* ou **bytes brutos** *(modo `0x00`)*
+   - `varint`: quantidade total de tokens a reconstruir *(apenas modos `0x01` e `0x02`)*
    - Opcodes alinhados em byte:
 
 | Opcode / Faixa | Tamanho | Significado |
@@ -246,6 +248,11 @@ import { mount } from 'compressor-lossless/embed';
 | `0xE0` | 1 byte + varint + N bytes | Literal longo em linha |
 | `0xE1` | 1 byte + varint + varint | Referência de sequência anterior (`distância`, `comprimento`), janela de `4.096` tokens |
 | `0xE2` | 1 byte + varint | Referência grande de dicionário (índices `>= 16.512`) |
+
+4. **Rodapé de integridade (`CLD1` v2)**
+   - `32 bytes`: SHA-256 dos bytes originais logo após o fluxo codificado ou bytes brutos (**overhead fixo de +32 B**).
+   - *Por que no rodapé:* gravar o SHA-256 no final permite emitir o fluxo em uma única passada sem voltar ao cabeçalho e facilita isolar/validar o trailer no decodificador v2.
+   - *Compatibilidade v1:* arquivos com byte de versão `1` não possuem esse rodapé; continuam sendo decodificados e verificados estruturalmente com `checksumVerificado: false`. Versões desconhecidas (`0`, `3+`) são rejeitadas com `UNSUPPORTED_VERSION`.
 
 Fidelidade garantida no modo JSON/texto: preservação exata de espaços em branco, indentação, `\n`/`\r\n`, ordem de chaves, chaves duplicadas, formatação numérica literal (`1.00`, `-0`, `1e+5`), escapes Unicode e emojis.
 

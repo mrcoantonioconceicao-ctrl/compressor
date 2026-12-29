@@ -47,6 +47,7 @@ export interface WidgetCopy {
   avisoBinario: string;
   avisoModoRaw: string;
   notaChecksumV1: string;
+  notaChecksumV2: string;
   avisoLimiteUltrapassado: (limiteFmt: string) => string;
   erroEntradaVazia: string;
   erroWorkerIndisponivel: string;
@@ -140,7 +141,9 @@ const PT_BR: WidgetCopy = {
   avisoModoRaw:
     'Processado em modo bruto (bytes não UTF-8 ou já comprimidos). Nenhum ganho de tamanho é esperado para formatos como JPEG, PNG, MP4, ZIP ou gzip.',
   notaChecksumV1:
-    'Nota CLD1 v1: o arquivo binário não embute checksum interno — guarde o SHA-256 original acima para validar integridade futura.',
+    'CLD1 v1 (legado): sem checksum embutido — compare o SHA-256 acima com o original salvo para comprovar integridade.',
+  notaChecksumV2:
+    'CLD1 v2: checksum SHA-256 de 32 bytes embutido e verificado (+32 B no arquivo).',
   avisoLimiteUltrapassado: (limiteFmt) =>
     `A entrada excede o limite configurado (${limiteFmt}). Reduza o arquivo ou aumente limiteBytes.`,
   erroEntradaVazia: 'Cole um texto ou envie um arquivo antes de comprimir.',
@@ -240,7 +243,9 @@ const EN: WidgetCopy = {
   avisoModoRaw:
     'Processed in raw mode (non-UTF-8 or already-compressed bytes). No size reduction is expected for formats like JPEG, PNG, MP4, ZIP or gzip.',
   notaChecksumV1:
-    'CLD1 v1 note: the binary container has no embedded checksum — keep the original SHA-256 above to validate future integrity.',
+    'CLD1 v1 (legacy): no embedded checksum — compare the SHA-256 above with the saved original to verify integrity.',
+  notaChecksumV2:
+    'CLD1 v2: embedded 32-byte SHA-256 checksum verified (+32 B overhead).',
   avisoLimiteUltrapassado: (limiteFmt) =>
     `Input exceeds the configured limit (${limiteFmt}). Choose a smaller file or increase limiteBytes.`,
   erroEntradaVazia: 'Paste text or upload a file before compressing.',

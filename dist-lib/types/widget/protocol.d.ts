@@ -49,6 +49,8 @@ export interface ResultadoCompressaoTransfer {
     taxa: number;
     economiaPercentual: number;
     modo: CodecMode;
+    versao?: 1 | 2;
+    checksumVerificado?: boolean;
     sha256: string;
     sha256Restaurado: string;
     roundTripOk: boolean;
@@ -63,6 +65,8 @@ export interface ResultadoDescompressaoTransfer {
     tamanhoComprimido: number;
     tamanhoOriginal: number;
     modo: CodecMode;
+    versao?: 1 | 2;
+    checksumVerificado?: boolean;
     sha256: string;
     tempoDescompressaoMs: number;
     dicionarioEntradas: number;
@@ -104,6 +108,8 @@ export interface ResultadoWidget {
     taxa: number;
     economiaPercentual: number;
     modo: CodecMode;
+    versao?: 1 | 2;
+    checksumVerificado?: boolean;
     sha256: string;
     sha256Restaurado: string;
     roundTripOk: boolean;
@@ -119,6 +125,8 @@ export interface ResultadoDescompressaoWidget {
     tamanhoComprimido: number;
     tamanhoOriginal: number;
     modo: CodecMode;
+    versao?: 1 | 2;
+    checksumVerificado?: boolean;
     sha256: string;
     tempoDescompressaoMs: number;
     dicionarioEntradas: number;

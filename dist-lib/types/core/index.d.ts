@@ -13,18 +13,18 @@ export declare function comprimir(dado: DadoEntrada, opcoes?: OpcoesCompressao):
  */
 export declare function descomprimir(bytes: Uint8Array): Promise<ResultadoDescompressao>;
 /**
- * Verifica a validade estrutural de um buffer CLD1 sem lançar exceções e devolve
- * o SHA-256 dos bytes restaurados para comparação externa.
+ * Verifica a validade estrutural e o checksum embutido (CLD1 v2) sem lançar exceções.
  *
- * Limitação conhecida (CLD1 v1): o contêiner binário não embute checksum/assinatura
- * própria dentro do arquivo. Portanto, alterações de bit que continuem produzindo
- * um fluxo estruturalmente válido (ex.: dentro de um literal ou entrada do dicionário)
- * só são detectadas comparando o campo `sha256` retornado com o hash original salvo.
+ * - CLD1 v2: `valido: true` somente quando estrutura E SHA-256 embutido (32 bytes)
+ *   conferem (`checksumVerificado: true`).
+ * - CLD1 v1 (legado): continua aceito e decodificado estruturalmente, porém com
+ *   `checksumVerificado: false` (não possui checksum embutido).
  */
 export declare function verificar(bytes: Uint8Array): Promise<ResultadoVerificacao>;
-export { CODEC_LIMITS, CodecSecurityError, decodeLossless, encodeLossless, isCljsonFormat, } from './cld1.js';
+export { CLD1_CHECKSUM_BYTES, CODEC_LIMITS, CodecSecurityError, decodeLossless, encodeLossless, isCljsonFormat, } from './cld1.js';
 export type { CodecMode, DecodeResult, DictionaryEntryInfo, EncodeResult, EncodeStats, } from './cld1.js';
 export { compressGzip, decompressGzip, readAllStreamBytes, supportsGzipStream, } from './gzip.js';
 export type { StreamTimingResult } from './gzip.js';
 export { bytesEqual, measureUtf8Bytes, sha256Hex } from './hash.js';
+export { sha256BytesSync } from './sha256Sync.js';
 export type { DadoEntrada, OpcoesCompressao, ResultadoCompressao, ResultadoDescompressao, ResultadoGzip, ResultadoVerificacao, } from './types.js';

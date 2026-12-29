@@ -46,6 +46,7 @@ export interface WidgetCopy {
     avisoBinario: string;
     avisoModoRaw: string;
     notaChecksumV1: string;
+    notaChecksumV2: string;
     avisoLimiteUltrapassado: (limiteFmt: string) => string;
     erroEntradaVazia: string;
     erroWorkerIndisponivel: string;

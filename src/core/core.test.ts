@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  CLD1_CHECKSUM_BYTES,
   CODEC_LIMITS,
   CodecSecurityError,
   bytesEqual,
@@ -11,6 +12,7 @@ import {
   encodeLossless,
   measureUtf8Bytes,
   readAllStreamBytes,
+  sha256BytesSync,
   sha256Hex,
   supportsGzipStream,
   verificar,
@@ -91,7 +93,13 @@ describe('Núcleo puro (src/core): API pública comprimir / descomprimir / verif
     expect(ver.valido).toBe(true);
     expect(ver.estruturaValida).toBe(true);
     expect(ver.formato).toBe('CLD1');
+    expect(ver.versao).toBe(2);
+    expect(ver.checksumVerificado).toBe(true);
     expect(ver.sha256).toBe(rBin.sha256);
+    expect(rBin.versao).toBe(2);
+    expect(rBin.checksumVerificado).toBe(true);
+    expect(dec.versao).toBe(2);
+    expect(dec.checksumVerificado).toBe(true);
   });
 
   test('JSON repetitivo com chaves duplicadas, 1.00, -0, 1e+5, \\r\\n, escapes Unicode e emojis (+ gzip)', async () => {
@@ -314,20 +322,40 @@ describe('Detecção de corrupção e função verificar(bytes)', () => {
     expect(vLen.formato).toBe('CLD1');
   });
 
-  test('bit-flip dentro de literal válido altera o SHA-256 (limitação documentada da v1 sem checksum embutido)', async () => {
+  test('bit-flip dentro de literal válido: v2 rejeita com CHECKSUM_MISMATCH; v1 legado mantém aviso estrutural', async () => {
     const original = 'abc';
     const res = await comprimir(original);
-    const tampered = res.bytes.slice();
-    // Último byte pertence ao payload literal 'c' (0x63 -> 0x62)
-    tampered[tampered.length - 1] ^= 0x01;
+    expect(res.versao).toBe(2);
+    expect(res.checksumVerificado).toBe(true);
 
-    const ver = await verificar(tampered);
-    expect(ver.valido).toBe(true);
-    expect(ver.sha256).toBeDefined();
-    expect(ver.sha256).not.toBe(res.sha256);
+    // No CLD1 v2, os últimos 32 bytes são o footer SHA-256; o literal 'c' fica logo antes dele.
+    const tamperedV2 = res.bytes.slice();
+    tamperedV2[tamperedV2.length - 1 - CLD1_CHECKSUM_BYTES] ^= 0x01;
 
-    const dec = await descomprimir(tampered);
-    expect(dec.texto).not.toBe(original);
+    const verV2 = await verificar(tamperedV2);
+    expect(verV2.valido).toBe(false);
+    expect(verV2.checksumVerificado).toBe(false);
+    expect(verV2.versao).toBe(2);
+    expect(verV2.codigoErro).toBe('CHECKSUM_MISMATCH');
+    await expectAsyncSecurityError(() => descomprimir(tamperedV2), 'CHECKSUM_MISMATCH');
+
+    // No CLD1 v1 legado (sem footer de checksum), o mesmo bit-flip permanece estruturalmente válido
+    // com checksumVerificado: false e SHA-256 divergente do original salvo externamente.
+    const v1Abc = buildCld1([0x02, 0x03, 0x00, 0x03, 0xc0, 0x61, 0xc0, 0x62, 0xc0, 0x63]);
+    const tamperedV1 = v1Abc.slice();
+    tamperedV1[tamperedV1.length - 1] ^= 0x01;
+
+    const verV1 = await verificar(tamperedV1);
+    expect(verV1.valido).toBe(true);
+    expect(verV1.versao).toBe(1);
+    expect(verV1.checksumVerificado).toBe(false);
+    expect(verV1.sha256).toBeDefined();
+    expect(verV1.sha256).not.toBe(res.sha256);
+
+    const decV1 = await descomprimir(tamperedV1);
+    expect(decV1.versao).toBe(1);
+    expect(decV1.checksumVerificado).toBe(false);
+    expect(decV1.texto).not.toBe(original);
   });
 
   test('verificar rejeita truncamento byte a byte em artefato CLD1 válido', async () => {
@@ -724,9 +752,9 @@ describe('Segurança avançada, fronteiras e fuzzing (T-01 a T-04)', () => {
 
       try {
         const res = decodeLossless(mutated);
-        // Limitação conhecida do CLD1 v1 (sem checksum embutido): mutações que continuam
-        // estruturalmente válidas podem decodificar bytes alterados; validamos apenas segurança.
+        // Com CLD1 v2 (checksum SHA-256 embutido de 32 bytes), toda saída aceita deve ser idêntica.
         expect(res.bytes.byteLength).toBeLessThanOrEqual(CODEC_LIMITS.MAX_DECODED_BYTES);
+        expect(res.checksumVerified).toBe(true);
       } catch (err) {
         expect(err, `erro inesperado na mutação ${m}`).toBeInstanceOf(CodecSecurityError);
       }
@@ -814,5 +842,174 @@ describe('Segurança avançada, fronteiras e fuzzing (T-01 a T-04)', () => {
     expect(encoded.bytes.byteLength).toBeGreaterThan(0);
     expect(elapsedMs, `encode adversarial levou ${elapsedMs.toFixed(1)} ms (>= 5000 ms)`).toBeLessThan(5_000);
   }, 15_000);
+});
+
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.trim();
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+// Fixture CLD1 v1 autêntica capturada ANTES da migração para v2 (134 bytes, byte de versão = 1).
+const AUTHENTIC_V1_FIXTURE_HEX =
+  '434c44310101840209062c0a202020200a22737461747573223a20092276616c6f72223a2008226e6f6d65223a200722616c706861220722617469766f2206226964223a200622312e3030220e0a20207d2c0a20207b0a2020202025c95b0a20207b0a2020202006c0310003040001050002070806c032e10c0bc033e10c09c50a20207d0a5d';
+
+const AUTHENTIC_V1_ORIGINAL_JSON = JSON.stringify(
+  [
+    { id: 1, nome: 'alpha', status: 'ativo', valor: '1.00' },
+    { id: 2, nome: 'alpha', status: 'ativo', valor: '1.00' },
+    { id: 3, nome: 'alpha', status: 'ativo', valor: '1.00' },
+  ],
+  null,
+  2
+);
+
+describe('CLD1 v2 (CMP-02): checksum SHA-256 embutido e compatibilidade v1', () => {
+  test('sha256BytesSync coincide bit a bit com crypto.subtle em fronteiras de bloco FIPS 180-4', async () => {
+    const rng = createMulberry32(2026122899);
+    const lengths = [0, 1, 3, 55, 56, 63, 64, 65, 119, 120, 128, 1024, 4099];
+    for (const len of lengths) {
+      const data = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        data[i] = randInt(rng, 0, 255);
+      }
+      const syncHex = bytesToHex(sha256BytesSync(data));
+      const subtleHex = await sha256Hex(data);
+      expect(syncHex, `divergência SHA-256 para length=${len}`).toBe(subtleHex);
+    }
+  });
+
+  test('T-09: mutation fuzz no formato v2 (>=10.000 mutações de 1–4 bits) com 0 saídas alteradas aceitas', () => {
+    const rng = createMulberry32(2026122809);
+    const sample = encoder.encode(
+      JSON.stringify(
+        Array.from({ length: 18 }, (_, i) => ({
+          id: i + 1,
+          nome: 'alpha',
+          status: i % 2 === 0 ? 'ativo' : 'pendente',
+          valor: '1.00',
+          nota: 'ação 🚀',
+        })),
+        null,
+        2
+      )
+    );
+    const encoded = encodeLossless(sample).bytes;
+    expect(encoded[4]).toBe(2);
+
+    const mutations = 12_000;
+    let rejected = 0;
+    let identical = 0;
+    let alteredAccepted = 0;
+
+    for (let m = 0; m < mutations; m++) {
+      const mutated = encoded.slice();
+      const flips = randInt(rng, 1, 4);
+      for (let f = 0; f < flips; f++) {
+        const byteIdx = randInt(rng, 0, mutated.length - 1);
+        const bitIdx = randInt(rng, 0, 7);
+        mutated[byteIdx] ^= 1 << bitIdx;
+      }
+
+      try {
+        const decoded = decodeLossless(mutated);
+        if (bytesIdentical(decoded.bytes, sample)) {
+          identical++;
+        } else {
+          alteredAccepted++;
+        }
+      } catch (err) {
+        expect(err, `erro inesperado na mutação ${m}`).toBeInstanceOf(CodecSecurityError);
+        rejected++;
+      }
+    }
+
+    console.info(
+      `[T-09 v2 fuzz] mutações=${mutations} rejeitadas=${rejected} idênticas=${identical} alteradas_aceitas=${alteredAccepted}`
+    );
+    expect(rejected + identical + alteredAccepted).toBe(mutations);
+    expect(alteredAccepted).toBe(0);
+  });
+
+  test('T-12: fixture CLD1 v1 real decodifica/verifica com checksumVerificado=false e recompressão gera v2 (+32 B)', async () => {
+    const v1Bytes = hexToBytes(AUTHENTIC_V1_FIXTURE_HEX);
+    expect(v1Bytes[4]).toBe(1);
+    expect(v1Bytes.byteLength).toBe(134);
+
+    const decLow = decodeLossless(v1Bytes);
+    expect(decLow.version).toBe(1);
+    expect(decLow.checksumVerified).toBe(false);
+    expect(new TextDecoder().decode(decLow.bytes)).toBe(AUTHENTIC_V1_ORIGINAL_JSON);
+
+    const decHigh = await descomprimir(v1Bytes);
+    expect(decHigh.versao).toBe(1);
+    expect(decHigh.checksumVerificado).toBe(false);
+    expect(decHigh.texto).toBe(AUTHENTIC_V1_ORIGINAL_JSON);
+
+    const verV1 = await verificar(v1Bytes);
+    expect(verV1.valido).toBe(true);
+    expect(verV1.estruturaValida).toBe(true);
+    expect(verV1.formato).toBe('CLD1');
+    expect(verV1.versao).toBe(1);
+    expect(verV1.checksumVerificado).toBe(false);
+
+    // Recomprimir o mesmo conteúdo produz v2 com footer SHA-256 (+32 bytes exatos sobre o corpo v1)
+    const recompressed = await comprimir(AUTHENTIC_V1_ORIGINAL_JSON);
+    expect(recompressed.versao).toBe(2);
+    expect(recompressed.checksumVerificado).toBe(true);
+    expect(recompressed.bytes[4]).toBe(2);
+    expect(recompressed.bytes.byteLength).toBe(v1Bytes.byteLength + CLD1_CHECKSUM_BYTES);
+
+    const verV2 = await verificar(recompressed.bytes);
+    expect(verV2.valido).toBe(true);
+    expect(verV2.versao).toBe(2);
+    expect(verV2.checksumVerificado).toBe(true);
+    expect(verV2.sha256).toBe(verV1.sha256);
+  });
+
+  test('T-13: corrupção no footer de 32 B lança CHECKSUM_MISMATCH e truncamento lança CodecSecurityError', async () => {
+    const sample = encoder.encode(AUTHENTIC_V1_ORIGINAL_JSON);
+    const v2 = encodeLossless(sample).bytes;
+    const footerStart = v2.byteLength - CLD1_CHECKSUM_BYTES;
+
+    // Flip de bit em cada um dos 32 bytes do footer deve falhar especificamente com CHECKSUM_MISMATCH
+    for (let offset = 0; offset < CLD1_CHECKSUM_BYTES; offset++) {
+      const tampered = v2.slice();
+      tampered[footerStart + offset] ^= 0x01;
+      expectSecurityError(() => decodeLossless(tampered), 'CHECKSUM_MISMATCH');
+
+      if (offset === 0 || offset === 15 || offset === 31) {
+        const ver = await verificar(tampered);
+        expect(ver.valido).toBe(false);
+        expect(ver.estruturaValida).toBe(false);
+        expect(ver.checksumVerificado).toBe(false);
+        expect(ver.versao).toBe(2);
+        expect(ver.codigoErro).toBe('CHECKSUM_MISMATCH');
+      }
+    }
+
+    // Truncamento removendo 1, 16 ou todos os 32 bytes do footer deve falhar com CodecSecurityError
+    for (const cut of [1, 16, 31, 32]) {
+      const truncated = v2.slice(0, v2.byteLength - cut);
+      expectSecurityError(() => decodeLossless(truncated), 'TRUNCATED_INPUT');
+
+      const ver = await verificar(truncated);
+      expect(ver.valido).toBe(false);
+      expect(ver.estruturaValida).toBe(false);
+      expect(ver.checksumVerificado).toBe(false);
+      expect(ver.codigoErro).toBe('TRUNCATED_INPUT');
+    }
+  });
 });
 

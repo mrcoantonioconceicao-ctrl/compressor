@@ -9,11 +9,13 @@ export interface DictionaryEntryInfo {
 }
 export interface EncodeStats {
     mode: CodecMode;
+    version?: 1 | 2;
     originalBytes: number;
     compressedBytes: number;
     headerBytes: number;
     dictionaryBytes: number;
     streamBytes: number;
+    checksumBytes?: number;
     totalTokens: number;
     dictionaryCount: number;
     dictRefCount: number;
@@ -30,6 +32,8 @@ export interface EncodeResult {
 export interface DecodeResult {
     bytes: Uint8Array;
     mode: CodecMode;
+    version: 1 | 2;
+    checksumVerified: boolean;
     dictionaryCount: number;
     dictRefCount: number;
     seqRefCount: number;
@@ -49,6 +53,7 @@ export declare class CodecSecurityError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
+export declare const CLD1_CHECKSUM_BYTES = 32;
 export declare function isCljsonFormat(bytes: Uint8Array): boolean;
 /**
  * Compresses arbitrary bytes with our lossless dictionary + token-sequence
