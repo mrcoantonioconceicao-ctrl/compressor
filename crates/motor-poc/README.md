@@ -28,6 +28,10 @@ ls -la crates/motor-poc/pkg/motor_poc_bg.wasm
 wasm-opt -O3 crates/motor-poc/pkg/motor_poc_bg.wasm -o crates/motor-poc/pkg/motor_poc_bg.opt.wasm
 ls -la crates/motor-poc/pkg/motor_poc_bg.opt.wasm
 
-# 4. Rodar a medicao comparativa oficial da Fase 0
+# 4. Rodar a medicao comparativa oficial (scripts/benchmark-rust-wasm.mjs usa createRequire para o CJS gerado — F0-01)
 node scripts/benchmark-rust-wasm.mjs --require-wasm
 ```
+
+## Política de `Cargo.lock` (F0-03)
+
+`Cargo.lock` **é versionado** (não está no `.gitignore`) para garantir builds reproduzíveis do `.wasm` (`publish = false`). Na primeira compilação local/CI, faça commit do `crates/motor-poc/Cargo.lock` gerado.

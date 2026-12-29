@@ -1,4 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
@@ -6,6 +7,8 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { CORPUS_SEED, generateCorpora, sha256Hex } from './benchmark-corpus.mjs';
+
+const require = createRequire(import.meta.url);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -161,7 +164,9 @@ if (existsSync(wasmPkgJs) && existsSync(wasmFile)) {
     console.log(`- **Tamanho do \`.wasm\` (apos wasm-opt):** \`${fmtInt(optBytes)} B\` (${(optBytes / 1024).toFixed(2).replace('.', ',')} KB)`);
   }
   console.log('');
-  wasmMod = await import(pathToFileURL(wasmPkgJs).href);
+  // F0-01: wasm-pack --target nodejs emite motor_poc.js em CommonJS num repo "type": "module".
+  // Usar createRequire garante carregamento CJS sem depender de import() ESM.
+  wasmMod = require(wasmPkgJs);
 } else {
   console.log(
     '- **WASM:** NAO ENCONTRADO (`crates/motor-poc/pkg/motor_poc.js` ausente) — **nenhum numero Rust/WASM foi simulado**.'
@@ -240,42 +245,68 @@ if (!wasmMod) {
   process.exit(0);
 }
 
-let ratioCriterionPass = false;
-let speedCriterionPass = false;
-
-console.log('### Criterio 1 — Taxa >= gzip-6 nos 3 corpora (em pelo menos um nivel)');
-for (const nivel of ZSTD_LEVELS) {
-  const checks = corpora.map((c) => {
+const levelVerdicts = ZSTD_LEVELS.map((nivel) => {
+  const ratioChecks = corpora.map((c) => {
     const w = allRows.find((r) => r.corpus === c.id && r.motor === `Rust/WASM zstd-${nivel}`);
     const g = allRows.find((r) => r.corpus === c.id && r.motor === 'gzip-6 (node:zlib)');
     return { corpus: c.id, ok: w.ratio >= g.ratio, wRatio: w.ratio, gRatio: g.ratio };
   });
-  const allOk = checks.every((x) => x.ok);
-  if (allOk) ratioCriterionPass = true;
-  const summary = checks
-    .map((x) => `${x.corpus}: ${x.wRatio.toFixed(2)}x vs ${x.gRatio.toFixed(2)}x (${x.ok ? 'OK' : 'FALHA'})`)
-    .join(' | ');
-  console.log(`- zstd-${nivel}: ${allOk ? 'BATIDO' : 'NAO BATIDO'} — ${summary}`);
-}
-
-console.log('');
-console.log('### Criterio 2 — Compressao >= 10x mais rapida que CLD1 v2 nos 3 corpora');
-for (const nivel of ZSTD_LEVELS) {
-  const checks = corpora.map((c) => {
+  const speedChecks = corpora.map((c) => {
     const w = allRows.find((r) => r.corpus === c.id && r.motor === `Rust/WASM zstd-${nivel}`);
     const cld = allRows.find((r) => r.corpus === c.id && r.motor === 'CLD1 v2 (dist-lib)');
     const speedup = cld.compMs / w.compMs;
     return { corpus: c.id, ok: speedup >= 10, speedup };
   });
-  const allOk = checks.every((x) => x.ok);
-  if (allOk) speedCriterionPass = true;
-  const summary = checks
-    .map((x) => `${x.corpus}: ${x.speedup.toFixed(1)}x (${x.ok ? 'OK' : 'FALHA'})`)
-    .join(' | ');
-  console.log(`- zstd-${nivel}: ${allOk ? 'BATIDO' : 'NAO BATIDO'} — ${summary}`);
+  const ratioOk = ratioChecks.every((x) => x.ok);
+  const speedOk = speedChecks.every((x) => x.ok);
+  return {
+    nivel,
+    ratioOk,
+    speedOk,
+    bothOk: ratioOk && speedOk,
+    ratioChecks,
+    speedChecks,
+  };
+});
+
+console.log('### Veredito por nível (F0-02)');
+console.log('');
+console.log('| Nível | Taxa >= gzip-6 (3/3) | Velocidade >= 10x CLD1 v2 (3/3) | Ambos no mesmo nível? |');
+console.log('| --- | :---: | :---: | :---: |');
+for (const v of levelVerdicts) {
+  console.log(
+    `| \`zstd-${v.nivel}\` | ${v.ratioOk ? 'BATIDO' : 'NÃO BATIDO'} | ${v.speedOk ? 'BATIDO' : 'NÃO BATIDO'} | ${v.bothOk ? 'SIM' : 'NÃO'} |`
+  );
 }
 
 console.log('');
-console.log(
-  `**Veredito final:** ${ratioCriterionPass && speedCriterionPass ? 'CRITERIOS BATIDOS — plano aprovado para proximas fases.' : 'CRITERIO NAO BATIDO — parar e reavaliar.'}`
-);
+console.log('### Detalhe — Critério 1 (Taxa >= gzip-6 nos 3 corpora)');
+for (const v of levelVerdicts) {
+  const summary = v.ratioChecks
+    .map((x) => `${x.corpus}: ${x.wRatio.toFixed(2)}x vs ${x.gRatio.toFixed(2)}x (${x.ok ? 'OK' : 'FALHA'})`)
+    .join(' | ');
+  console.log(`- zstd-${v.nivel}: ${v.ratioOk ? 'BATIDO' : 'NÃO BATIDO'} — ${summary}`);
+}
+
+console.log('');
+console.log('### Detalhe — Critério 2 (Compressão >= 10x mais rápida que CLD1 v2 nos 3 corpora)');
+for (const v of levelVerdicts) {
+  const summary = v.speedChecks
+    .map((x) => `${x.corpus}: ${x.speedup.toFixed(1)}x (${x.ok ? 'OK' : 'FALHA'})`)
+    .join(' | ');
+  console.log(`- zstd-${v.nivel}: ${v.speedOk ? 'BATIDO' : 'NÃO BATIDO'} — ${summary}`);
+}
+
+const anySingleLevelBeatsBoth = levelVerdicts.some((v) => v.bothOk);
+const ratioLevels = levelVerdicts.filter((v) => v.ratioOk).map((v) => `zstd-${v.nivel}`);
+const speedLevels = levelVerdicts.filter((v) => v.speedOk).map((v) => `zstd-${v.nivel}`);
+
+console.log('');
+if (anySingleLevelBeatsBoth) {
+  const winners = levelVerdicts.filter((v) => v.bothOk).map((v) => `zstd-${v.nivel}`);
+  console.log(`**Veredito final:** CRITÉRIOS BATIDOS no(s) mesmo(s) nível(is): ${winners.join(', ')}.`);
+} else {
+  console.log(
+    `**Veredito final (F0-02):** **NENHUM nível único bate os dois critérios ao mesmo tempo** (taxa: ${ratioLevels.length > 0 ? ratioLevels.join(', ') : 'nenhum'} | velocidade: ${speedLevels.length > 0 ? speedLevels.join(', ') : 'nenhum'}) — coerente com a arquitetura de **dois modos** (\`rapido\` nível 3 / \`forte\` nível 19).`
+  );
+}

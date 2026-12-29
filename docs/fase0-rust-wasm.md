@@ -124,4 +124,21 @@ wc -c crates/motor-poc/pkg/motor_poc_bg.opt.wasm
 node scripts/benchmark-rust-wasm.mjs --require-wasm
 ```
 
-O script valida os SHA-256 publicados, remede `CLD1 v2` e `gzip-6`, mede `Rust/WASM zstd-1/3/19` (com round-trip SHA-256 obrigatório em todas as execuções) e imprime o veredito automático contra os 2 critérios de avanço.
+O script valida os SHA-256 publicados, remede `CLD1 v2` e `gzip-6`, mede `Rust/WASM zstd-1/3/19` (com round-trip SHA-256 obrigatório em todas as execuções) e imprime o veredito automático **por nível** (F0-02).
+
+---
+
+## Registro da auditoria externa da Fase 0 e correções (Fase 1)
+
+Números **reportados pela auditoria da Fase 0** (fora deste container AI Studio, que não possui Rust/Clang — **não** foram remedidos aqui):
+
+- **Tamanho do `.wasm`:** `719.654 B` antes de `wasm-opt` (referência de custo conhecido para a Fase 2; pós-`wasm-opt` ainda não registrado).
+- **Taxa (`zstd-19`):** `39,37x` (`json-licitacoes`) / `22,06x` (`logs-ndjson`) / `82,28x` (`texto-markdown`) — único nível que bate `gzip-6` nos 3 corpora.
+- **Velocidade (`zstd-1`/`3`):** `46x–184x` mais rápida que `CLD1 v2` — únicos níveis que batem `≥ 10x`.
+- **Decisão:** arquitetura de **dois modos** (`rapido` = nível `3`, `forte` = nível `19`). Nenhum nível único bate ambos os eixos.
+
+### Achados corrigidos na Fase 1
+
+- **F0-01 (carregamento CJS em repo ESM):** `scripts/benchmark-rust-wasm.mjs` agora usa `createRequire(import.meta.url)` para carregar `crates/motor-poc/pkg/motor_poc.js` (CommonJS gerado por `wasm-pack --target nodejs`).
+- **F0-02 (veredito agregado enganoso):** `scripts/benchmark-rust-wasm.mjs` agora imprime uma tabela de veredito **por nível** (`zstd-1`, `zstd-3`, `zstd-19`) e declara explicitamente quando nenhum nível único bate os dois critérios ao mesmo tempo.
+- **F0-03 (`Cargo.lock` indefinido):** decisão explícita de **versionar `Cargo.lock`** para reprodutibilidade determinística do `.wasm` (`!Cargo.lock` em `crates/motor-poc/.gitignore` e nota no `crates/motor-poc/README.md`). Como este container não tem `cargo`, o arquivo deve ser gerado e commitado na primeira execução local/CI.

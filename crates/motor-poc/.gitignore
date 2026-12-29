@@ -1,2 +1,4 @@
 target/
 pkg/
+# F0-03: Cargo.lock e intencionalmente versionado (nao ignorado) para reprodutibilidade do build WASM.
+!Cargo.lock

@@ -83,14 +83,16 @@ Resultados completos (incluindo `gzip-9`, `zstd`, tempos, SHA-256 dos corpora e 
 
 ## Status e qualidade
 
-- **Testes:** `66` testes unitários (`npm test`) + `2` E2E em Chromium real (`npm run test:e2e`), cobrindo round-trip, fuzzing, segurança, embed/Worker/Shadow DOM e CSP.
+- **Testes:** `66` testes unitários anteriores + novos testes do contêiner v3 (`npm test`) + `2` E2E em Chromium real (`npm run test:e2e`), cobrindo round-trip, fuzzing, segurança, embed/Worker/Shadow DOM e CSP. (`T-14` e `T-15` com motor WASM real aguardam compilação Rust/WASM local/CI.)
 - **CI:** verde com checagens de sincronismo de artefatos (`check:embed` e `check:lib`), `tsc --noEmit` e build.
-- **Formato:** `CLD1` v2 (checksum SHA-256 de 32 B no rodapé) com leitura retroativa de `CLD1` v1 legado.
+- **Formatos:** `CLD1` v2 (padrão do widget/embed atual, SHA-256 de 32 B no rodapé), `CLD1` v1 legado (leitura retroativa sem checksum) e **`CLD1` v3** (contêiner zstd em `src/core/cld1v3.ts` com dois modos: `rapido` nível 3 e `forte` nível 19; widget/embed **ainda não usam v3** — previsto para a Fase 2).
+- **Motor Rust/WASM (Fase 0 auditada):** `.wasm` de `719.654 B` (antes de `wasm-opt`); `zstd-19` bateu `gzip-6` (`39,37x` / `22,06x` / `82,28x`) e `zstd-1/3` bateram `46x–184x` a velocidade do CLD1 v2 — detalhes em [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md).
 - **Execução rápida:** `npm install && npm test && npm run build` (Node.js 22+).
 
 ## Documentação detalhada
 
-- [Formato binário `CLD1` (`.cljson`)](docs/formato-cld1.md) — cabeçalho, dicionário, opcodes, rodapé v2 e compatibilidade v1.
+- [Formato binário `CLD1` (`.cljson`) — v1, v2 e v3](docs/formato-cld1.md) — cabeçalho, dicionário, opcodes, rodapé SHA-256, especificação byte a byte do v3 e compatibilidade.
+- [Fase 0 — PoC Rust + WASM (zstd)](docs/fase0-rust-wasm.md) — crate isolada, números auditados, `.wasm` e correções F0-01/F0-02/F0-03.
 - [Benchmark completo (reproduzível)](docs/benchmark.md) — ambiente, corpora sintéticos, SHA-256, `gzip-9`, `zstd`, tempos e leitura honesta.
 - [Segurança, privacidade e CSP](docs/seguranca.md) — limites do codec, contenção contra *decompression bombs*, uploads, downloads, CSP recomendada, nota do `npm run dev` (I-01) e `metadata.json` (I-02).
 - [Arquitetura e camadas](docs/arquitetura.md) — 4 camadas, estrutura de pastas, contrato da API pública, tamanhos de `dist-embed/` e `dist-lib/`, publicação manual futura.
