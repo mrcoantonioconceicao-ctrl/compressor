@@ -25,7 +25,7 @@ function listFilesRecursive(baseDir, currentDir = baseDir) {
 async function main() {
   if (!fs.existsSync(libOutDir)) {
     console.error('ERRO: dist-lib/ não encontrado. Execute `npm run build:lib`.');
-    process.exit(1);
+    return 1;
   }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cld1-check-lib-'));
@@ -65,16 +65,21 @@ async function main() {
         console.error(`    esperado: ${freshHash}`);
       }
       console.error('Execute `npm run build:lib` e faça commit dos artefatos atualizados.');
-      process.exit(1);
+      return 1;
     }
 
     console.log(`OK: dist-lib/ sincronizado (${diskFiles.length} arquivos verificados).`);
+    return 0;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
