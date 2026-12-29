@@ -167,3 +167,22 @@ export interface CompressorWidgetProps {
 }
 
 export const DEFAULT_LIMITE_BYTES = 8 * 1024 * 1024; // 8 MiB
+export const MAX_LIMITE_BYTES = 64 * 1024 * 1024; // 64 MiB (igual a CODEC_LIMITS.MAX_DECODED_BYTES)
+
+/**
+ * Normaliza a prop `limiteBytes`:
+ * - `Infinity` (e qualquer valor positivo > 64 MiB) é limitado ao teto duro `MAX_LIMITE_BYTES` (64 MiB).
+ * - `-Infinity`, `NaN`, `undefined`, zero ou negativos caem para `DEFAULT_LIMITE_BYTES` (8 MiB).
+ */
+export function normalizarLimiteBytes(limiteBytes?: number): number {
+  if (typeof limiteBytes !== 'number' || Number.isNaN(limiteBytes) || limiteBytes <= 0) {
+    return DEFAULT_LIMITE_BYTES;
+  }
+  if (limiteBytes === Infinity) {
+    return MAX_LIMITE_BYTES;
+  }
+  if (!Number.isFinite(limiteBytes)) {
+    return DEFAULT_LIMITE_BYTES;
+  }
+  return Math.min(limiteBytes, MAX_LIMITE_BYTES);
+}

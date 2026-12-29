@@ -136,3 +136,10 @@ export interface CompressorWidgetProps {
     className?: string;
 }
 export declare const DEFAULT_LIMITE_BYTES: number;
+export declare const MAX_LIMITE_BYTES: number;
+/**
+ * Normaliza a prop `limiteBytes`:
+ * - `Infinity` (e qualquer valor positivo > 64 MiB) é limitado ao teto duro `MAX_LIMITE_BYTES` (64 MiB).
+ * - `-Infinity`, `NaN`, `undefined`, zero ou negativos caem para `DEFAULT_LIMITE_BYTES` (8 MiB).
+ */
+export declare function normalizarLimiteBytes(limiteBytes?: number): number;

@@ -1,6 +1,6 @@
 /**
  * Entry point do núcleo puro (`compressor-lossless`).
- * Sem dependência de React, DOM ou CSS — seguro para Node.js 20+, Web Workers e navegador.
+ * Sem dependência de React, DOM ou CSS — seguro para Node.js 22+, Web Workers e navegador.
  */
 export {
   CODEC_LIMITS,

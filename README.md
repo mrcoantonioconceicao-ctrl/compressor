@@ -89,7 +89,7 @@ A interface atual em `src/App.tsx` funciona como **página hospedeira de demonst
 
 ### Camada 1 — Núcleo puro (`src/core/`) *(disponível agora)*
 
-Não importa `react`, `window` nem `document`. Pode ser usado em navegador, Web Worker, Node.js 20+ ou Bun.
+Não importa `react`, `window` nem `document`. Pode ser usado em navegador, Web Worker, Node.js 22+ ou Bun.
 
 ```ts
 import {
@@ -159,7 +159,7 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `289.311 bytes` (**282,53 KB** | gzip: `86.776 bytes` / **84,74 KB**).
+- **Tamanho medido do bundle único:** `289.687 bytes` (**282,90 KB** | gzip: `86.995 bytes` / **84,96 KB**).
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
 - **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`20.011 chars`) estão embutidos no próprio arquivo. Nenhuma requisição de rede, telemetria ou storage é executada.
 
@@ -195,10 +195,10 @@ O pacote `compressor-lossless` está pronto para build e empacotamento local (`n
 | --- | --- | --- | --- | --- |
 | `compressor-lossless` | `dist-lib/index.js` | `23.009 B` (22,47 KB) | `6.936 B` (6,77 KB) | Núcleo puro ESM (zero React/DOM/CSS) |
 | `compressor-lossless` | `dist-lib/index.cjs` | `18.281 B` (17,85 KB) | `6.065 B` (5,92 KB) | Núcleo puro CJS (zero React/DOM/CSS) |
-| `compressor-lossless/react` | `dist-lib/react.js` | `65.154 B` (63,63 KB) | `17.032 B` (16,63 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
-| `compressor-lossless/react` | `dist-lib/react.cjs` | `54.517 B` (53,24 KB) | `15.558 B` (15,19 KB) | Versão CJS |
-| `compressor-lossless/embed` | `dist-lib/embed.js` | `84.045 B` (82,08 KB) | `21.087 B` (20,59 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
-| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `72.208 B` (70,52 KB) | `19.493 B` (19,04 KB) | Versão CJS |
+| `compressor-lossless/react` | `dist-lib/react.js` | `65.580 B` (64,04 KB) | `17.204 B` (16,80 KB) | `react`/`react-dom` como `peerDependencies`, sem import mágico de CSS |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `54.912 B` (53,63 KB) | `15.728 B` (15,36 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `84.473 B` (82,49 KB) | `21.271 B` (20,77 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `72.609 B` (70,91 KB) | `19.659 B` (19,20 KB) | Versão CJS |
 | `compressor-lossless/styles.css` | `dist-lib/styles.css` | `16.224 B` (15,84 KB) | `3.312 B` (3,23 KB) | CSS explícito (`.clw-*`) para consumidores React |
 
 Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
@@ -206,7 +206,7 @@ Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts
 #### Uso previsto após publicação manual
 
 ```ts
-// 1. Núcleo puro (Node 20+ ou navegador, zero React/CSS)
+// 1. Núcleo puro (Node 22+ ou navegador, zero React/CSS)
 import { comprimir, descomprimir, verificar } from 'compressor-lossless';
 
 // 2. Componente React (importe o CSS explicitamente; seguro para SSR)
@@ -255,7 +255,7 @@ Fidelidade garantida no modo JSON/texto: preservação exata de espaços em bran
 
 ### Pré-requisitos
 
-- Node.js 22+ e npm
+- Node.js 22+ e npm (`engines.node: ">=22"` porque `vitest` 5 e `jsdom` 31 exigem Node 22+, alinhado ao `ci.yml`).
 
 ### Instalação, testes e build
 
@@ -271,11 +271,15 @@ Para subir o servidor de desenvolvimento local (disponível em `http://localhost
 npm run dev
 ```
 
+> **Exposição de rede no `npm run dev` (I-01):** o script mantém `--host=0.0.0.0` apenas porque o proxy de preview deste ambiente (AI Studio) precisa alcançar a porta `3000`. Em uso local sem proxy, prefira `npx vite --port=3000` para vincular somente a `localhost`.
+
+> **Arquivo `metadata.json` (I-02):** mantido na raiz apenas como metadado de nome/descrição do ambiente de preview/hospedagem. Ele não é importado nem referenciado pelo código, pelos builds ou pelo tarball npm (`files` em `package.json`).
+
 ### Scripts disponíveis
 
 | Comando | Descrição |
 | --- | --- |
-| `npm run dev` | Inicia o servidor de desenvolvimento Vite na porta `3000` |
+| `npm run dev` | Inicia o servidor Vite na porta `3000` com `--host=0.0.0.0` (exigido pelo preview do container; use `npx vite --port=3000` localmente) |
 | `npm test` | Executa as suítes de testes (núcleo, widget, embed e empacotamento `dist-lib`) via Vitest |
 | `npm run lint` | Executa checagem estática de tipos com `tsc --noEmit` (incluindo os testes) |
 | `npm run build` | Gera a build de produção do app demo em `dist/` |
@@ -292,13 +296,13 @@ npm run dev
 - **Sem egress externo:** nenhum link externo em `index.html`; sem chamadas de rede com dados do usuário.
 - **Contenção contra OOM e *decompression bombs*:** `decodeLossless` valida estritamente `CODEC_LIMITS` (`MAX_DECODED_BYTES = 64 MiB`, `MAX_DICT_ENTRIES = 65.536`, `MAX_TOKEN_BYTES = 1 MiB`, `MAX_TOTAL_TOKENS = 2.000.000`, `MAX_SEQ_LEN = 65.536`, `MAX_VARINT_BYTES = 5`, `MAX_SEQ_WINDOW = 4.096`), varint canônico, `modeByte` estrito, `totalOutputBytes === expectedLength` e ausência de bytes excedentes (`reader.remaining === 0`).
 - **Medição UTF-8 exata sem alocação desnecessária:** `measureUtf8Bytes` calcula bytes UTF-8 reais (com paridade de substitutos isolados com `TextEncoder`) e rejeita entradas acima do teto antes de alocar buffers.
-- **Uploads e streams:** `src/App.tsx` rejeita arquivos acima de `MAX_UPLOAD_BYTES = 32 MiB` antes de `file.arrayBuffer()`; `compressGzip` e `decompressGzip` validam teto na entrada e `readAllStreamBytes` cancela streams acima de `maxBytes` tratando a rejeição da escrita sem *unhandled rejection*.
+- **Uploads e streams:** `<CompressorWidget />` normaliza a prop `limiteBytes` (padrão `8 MiB`; `+Infinity` e valores acima do teto são limitados a `MAX_LIMITE_BYTES = 64 MiB`, igual a `CODEC_LIMITS.MAX_DECODED_BYTES`; `-Infinity`, `NaN`, `0` ou negativos caem para `8 MiB`) e rejeita arquivos acima do teto efetivo por `file.size` antes de `file.arrayBuffer()`. `compressGzip` e `decompressGzip` validam teto na entrada e `readAllStreamBytes` cancela streams acima de `maxBytes` tratando a rejeição da escrita sem *unhandled rejection*.
 - **Downloads locais:** `sanitizeFilename()` limpa nomes de arquivo, arquivos em modo `raw` são baixados com extensão `.bin` (`application/octet-stream`, nunca `.txt`) e `URL.createObjectURL` é revogado após o download e em `pagehide`.
 
 ### CSP recomendada para host estático (cabeçalho HTTP)
 
 ```http
-Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none';
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none';
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 ```

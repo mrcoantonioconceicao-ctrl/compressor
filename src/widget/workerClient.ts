@@ -110,8 +110,15 @@ export class CodecWorkerClient {
     };
 
     worker.onerror = (event: ErrorEvent) => {
-      const message =
-        event.message || 'Falha inesperada na execução do Web Worker.';
+      const baseMessage =
+        event.message && event.message.trim().length > 0
+          ? event.message.trim()
+          : 'Falha inesperada na execução do Web Worker.';
+      const cspHint =
+        "Verifique se a política CSP do hospedeiro permite `worker-src 'self' blob:` (caso contrário, o navegador pode bloquear o Web Worker).";
+      const message = /worker-src\s+'self'\s+blob:/i.test(baseMessage)
+        ? baseMessage
+        : `${baseMessage} ${cspHint}`;
       this.resetWorker(new WidgetWorkerError('WORKER_ERRO', message));
     };
 

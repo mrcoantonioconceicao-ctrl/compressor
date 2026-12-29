@@ -606,3 +606,197 @@ describe('Contenção de stream gzip, medição UTF-8 e sanitização de downloa
     expect(measureUtf8Bytes('a'.repeat(50), 20)).toEqual({ bytes: 50, exceeded: true });
   });
 });
+
+function createMulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
+  };
+}
+
+function randInt(rng: () => number, min: number, max: number): number {
+  return min + Math.floor(rng() * (max - min + 1));
+}
+
+function bytesIdentical(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+describe('Segurança avançada, fronteiras e fuzzing (T-01 a T-04)', () => {
+  test('T-01: property round-trip semeado (>=500 casos) com 0 divergências', () => {
+    const rng = createMulberry32(20261228);
+    const totalCases = 520;
+    const accents = ['ação', 'coração', 'café', 'über', '€', '日本語', '🚀', '🔥', '✨'];
+    const tokenPool = ['alpha', 'beta_1', 'status', '"ativo"', '1.00', '-0', '\r\n', '  ', ':', ',', '\\u0041'];
+
+    for (let c = 0; c < totalCases; c++) {
+      let input: Uint8Array;
+      const kind = c % 4;
+
+      if (kind === 0) {
+        // JSON repetitivo com chaves duplicadas, espaços e números literais
+        const rows = randInt(rng, 1, 24);
+        const parts: string[] = [];
+        for (let r = 0; r < rows; r++) {
+          const val = r % 3 === 0 ? '1.00' : r % 3 === 1 ? '-0' : '1e+5';
+          const esc = '\\u0041ção';
+          parts.push(`  {"k": ${val}, "k": "${esc}", "id": ${r % 5}}`);
+        }
+        const sep = c % 8 === 0 ? ',\r\n' : ',\n';
+        input = encoder.encode(`[\n${parts.join(sep)}\n]`);
+      } else if (kind === 1) {
+        // Logs com acentos e emojis
+        const lines = randInt(rng, 1, 30);
+        const out: string[] = [];
+        for (let l = 0; l < lines; l++) {
+          const word = accents[randInt(rng, 0, accents.length - 1)];
+          const level = l % 2 === 0 ? 'INFO' : 'WARN';
+          out.push(`[2026-12-28T10:00:${String(l % 60).padStart(2, '0')}Z] ${level} ${word} id=${l % 4}`);
+        }
+        input = encoder.encode(out.join(c % 2 === 0 ? '\n' : '\r\n'));
+      } else if (kind === 2) {
+        // Binário aleatório (incluindo sequências UTF-8 inválidas para exercitar MODE_RAW)
+        const len = c === 2 ? 0 : randInt(rng, 1, 512);
+        const raw = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          raw[i] = randInt(rng, 0, 255);
+        }
+        input = raw;
+      } else {
+        // Mistura de tokens
+        const count = randInt(rng, 1, 80);
+        let text = '';
+        for (let i = 0; i < count; i++) {
+          text += tokenPool[randInt(rng, 0, tokenPool.length - 1)];
+        }
+        input = encoder.encode(text);
+      }
+
+      const encoded = encodeLossless(input);
+      const decoded = decodeLossless(encoded.bytes);
+      expect(bytesIdentical(decoded.bytes, input), `divergência no caso ${c} (kind=${kind})`).toBe(true);
+    }
+  });
+
+  test('T-02: mutation fuzz do decoder (>=10.000 mutações de 1–4 bit-flips)', () => {
+    const rng = createMulberry32(2026122802);
+    const jsonSample = encoder.encode(
+      JSON.stringify(
+        Array.from({ length: 16 }, (_, i) => ({
+          id: i % 4,
+          status: 'ativo',
+          msg: 'ação 🚀',
+          valor: '1.00',
+        })),
+        null,
+        2
+      )
+    );
+    const textSample = encoder.encode(
+      Array.from({ length: 20 }, (_, i) => `linha repetida ${i % 3} ação\r\n`).join('')
+    );
+    const rawSample = new Uint8Array(64);
+    for (let i = 0; i < rawSample.length; i++) rawSample[i] = (i * 37 + 0x80) & 0xff;
+
+    const seeds = [
+      encodeLossless(jsonSample).bytes,
+      encodeLossless(textSample).bytes,
+      encodeLossless(rawSample).bytes,
+    ];
+
+    const mutations = 10_000;
+    for (let m = 0; m < mutations; m++) {
+      const base = seeds[m % seeds.length];
+      const mutated = base.slice();
+      const flips = randInt(rng, 1, 4);
+      for (let f = 0; f < flips; f++) {
+        const byteIdx = randInt(rng, 0, mutated.length - 1);
+        const bitIdx = randInt(rng, 0, 7);
+        mutated[byteIdx] ^= 1 << bitIdx;
+      }
+
+      try {
+        const res = decodeLossless(mutated);
+        // Limitação conhecida do CLD1 v1 (sem checksum embutido): mutações que continuam
+        // estruturalmente válidas podem decodificar bytes alterados; validamos apenas segurança.
+        expect(res.bytes.byteLength).toBeLessThanOrEqual(CODEC_LIMITS.MAX_DECODED_BYTES);
+      } catch (err) {
+        expect(err, `erro inesperado na mutação ${m}`).toBeInstanceOf(CodecSecurityError);
+      }
+    }
+  });
+
+  test('T-03: fronteira de dicionário grande (>16.512 entradas) exercitando opcode 0xE2', () => {
+    const entryCount = 16_600;
+    // Tokens alfanuméricos de 12 bytes repetidos 3x em blocos distantes (> SEQ_WINDOW = 4096)
+    // para que o encoder prefira referência de dicionário grande (opcode 0xE2) em vez de OP_SEQ_REF.
+    const blockTokens: string[] = new Array(entryCount);
+    for (let i = 0; i < entryCount; i++) {
+      blockTokens[i] = `tok_${String(i).padStart(8, '0')}`;
+    }
+    const block = blockTokens.join(' ');
+    const fullText = `${block} ${block} ${block}`;
+    const original = encoder.encode(fullText);
+
+    const encoded = encodeLossless(original);
+    expect(encoded.stats.dictionaryCount).toBeGreaterThan(16_512);
+    // Confirma presença do opcode OP_LARGE_DICT_REF (0xE2) no fluxo codificado.
+    expect(encoded.bytes.includes(0xe2)).toBe(true);
+
+    const decoded = decodeLossless(encoded.bytes);
+    expect(bytesIdentical(decoded.bytes, original)).toBe(true);
+    expect(decoded.dictionaryCount).toBe(encoded.stats.dictionaryCount);
+  });
+
+  test('T-04a: OP_SEQ_REF aceita distância exatamente igual ao limite da janela (4.096)', () => {
+    const windowSize = CODEC_LIMITS.MAX_SEQ_WINDOW; // 4096
+    const body: number[] = [
+      0x02, // MODE_TEXT
+      ...encodeVarintBytes(windowSize + 1), // expectedLength: 4096 literais de 1 byte + 1 byte copiado
+      0x00, // dictCount = 0
+      ...encodeVarintBytes(windowSize + 1), // totalTokens
+    ];
+
+    // 4096 literais curtos de 1 byte (0xC0 + byte)
+    for (let i = 0; i < windowSize; i++) {
+      body.push(0xc0, 0x41 + (i % 26));
+    }
+    // Referência de sequência com distância exata = 4096 e comprimento = 1 (copia o 1º token: 0x41)
+    body.push(0xe1, ...encodeVarintBytes(windowSize), 0x01);
+
+    const crafted = buildCld1(body);
+    const decoded = decodeLossless(crafted);
+    expect(decoded.bytes.byteLength).toBe(windowSize + 1);
+    expect(decoded.bytes[0]).toBe(0x41);
+    expect(decoded.bytes[windowSize]).toBe(0x41);
+    expect(decoded.seqRefCount).toBe(1);
+  });
+
+  test('T-04b: OP_SEQ_REF rejeita distâncias 4.097 e 0 com CodecSecurityError', () => {
+    const overWindow = CODEC_LIMITS.MAX_SEQ_WINDOW + 1; // 4097
+    const buildWithDist = (dist: number): Uint8Array => {
+      const body: number[] = [
+        0x02,
+        ...encodeVarintBytes(overWindow + 1),
+        0x00,
+        ...encodeVarintBytes(overWindow + 1),
+      ];
+      for (let i = 0; i < overWindow; i++) {
+        body.push(0xc0, 0x41 + (i % 26));
+      }
+      body.push(0xe1, ...encodeVarintBytes(dist), 0x01);
+      return buildCld1(body);
+    };
+
+    expectSecurityError(() => decodeLossless(buildWithDist(overWindow)), 'INVALID_SEQUENCE_REF');
+    expectSecurityError(() => decodeLossless(buildWithDist(0)), 'INVALID_SEQUENCE_REF');
+  });
+});
+

@@ -5,6 +5,7 @@ import { downloadBytes, formatTokenPreview } from '../utils/format';
 import { getWidgetCopy } from './i18n';
 import {
   DEFAULT_LIMITE_BYTES,
+  normalizarLimiteBytes,
   type CompressorWidgetProps,
   type IdiomaWidget,
   type ResultadoDescompressaoWidget,
@@ -93,6 +94,10 @@ export function CompressorWidget({
   className,
 }: CompressorWidgetProps) {
   const copy = useMemo(() => getWidgetCopy(idioma), [idioma]);
+  const effectiveLimiteBytes = useMemo(
+    () => normalizarLimiteBytes(limiteBytes),
+    [limiteBytes]
+  );
   const inputId = useId();
   const statusRegionId = useId();
 
@@ -143,23 +148,23 @@ export function CompressorWidget({
   useEffect(() => {
     if (uploadedBytes) return;
     if (inputText.length <= UTF8_DEBOUNCE_THRESHOLD) {
-      const m = measureUtf8Bytes(inputText, limiteBytes);
+      const m = measureUtf8Bytes(inputText, effectiveLimiteBytes);
       setMeasuredTextStats({ bytes: m.bytes, exceeded: m.exceeded });
       return;
     }
     const timer = setTimeout(() => {
-      const m = measureUtf8Bytes(inputText, limiteBytes);
+      const m = measureUtf8Bytes(inputText, effectiveLimiteBytes);
       setMeasuredTextStats({ bytes: m.bytes, exceeded: m.exceeded });
     }, UTF8_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [inputText, uploadedBytes, limiteBytes]);
+  }, [inputText, uploadedBytes, effectiveLimiteBytes]);
 
   const inputStats = useMemo(() => {
     if (uploadedBytes) {
       return {
         bytes: uploadedBytes.byteLength,
         chars: inputText.length,
-        exceedsLimit: uploadedBytes.byteLength > limiteBytes,
+        exceedsLimit: uploadedBytes.byteLength > effectiveLimiteBytes,
       };
     }
     return {
@@ -167,14 +172,14 @@ export function CompressorWidget({
       chars: inputText.length,
       exceedsLimit: measuredTextStats.exceeded,
     };
-  }, [inputText, uploadedBytes, limiteBytes, measuredTextStats]);
+  }, [inputText, uploadedBytes, effectiveLimiteBytes, measuredTextStats]);
 
   const mapErrorMessage = (err: unknown): string => {
     if (err instanceof WidgetWorkerError) {
       if (err.code === 'WORKER_INDISPONIVEL') return copy.erroWorkerIndisponivel;
       if (err.code === 'OPERACAO_CANCELADA') return copy.erroCancelado;
       if (err.code === 'LIMITE_EXCEDIDO' || err.code === 'INPUT_LIMIT_EXCEEDED') {
-        return copy.avisoLimiteUltrapassado(formatBytesLocal(limiteBytes, idioma));
+        return copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma));
       }
       return err.message || copy.erroGenerico;
     }
@@ -187,9 +192,9 @@ export function CompressorWidget({
     label: string,
     textPreviewSource: string | null
   ) => {
-    if (bytesToCompress.byteLength > limiteBytes) {
+    if (bytesToCompress.byteLength > effectiveLimiteBytes) {
       setStatus('erro');
-      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(limiteBytes, idioma)));
+      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma)));
       return;
     }
 
@@ -316,10 +321,10 @@ export function CompressorWidget({
       return;
     }
 
-    const measured = measureUtf8Bytes(inputText, limiteBytes);
+    const measured = measureUtf8Bytes(inputText, effectiveLimiteBytes);
     if (measured.exceeded) {
       setStatus('erro');
-      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(limiteBytes, idioma)));
+      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma)));
       return;
     }
 
@@ -332,9 +337,9 @@ export function CompressorWidget({
     setWarningText(null);
     setDecompResult(null);
 
-    if (file.size > limiteBytes) {
+    if (file.size > effectiveLimiteBytes) {
       setStatus('erro');
-      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(limiteBytes, idioma)));
+      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma)));
       return;
     }
 
@@ -369,9 +374,9 @@ export function CompressorWidget({
     setErrorText(null);
     setWarningText(null);
 
-    if (file.size > limiteBytes) {
+    if (file.size > effectiveLimiteBytes) {
       setStatus('erro');
-      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(limiteBytes, idioma)));
+      setErrorText(copy.avisoLimiteUltrapassado(formatBytesLocal(effectiveLimiteBytes, idioma)));
       return;
     }
 
@@ -483,7 +488,7 @@ export function CompressorWidget({
             className={`clw-mono ${inputStats.exceedsLimit ? 'clw-meta-over' : ''}`}
           >
             {inputStats.exceedsLimit
-              ? `> ${formatBytesLocal(limiteBytes, idioma)}`
+              ? `> ${formatBytesLocal(effectiveLimiteBytes, idioma)}`
               : `${formatNum(inputStats.bytes, idioma)} ${copy.bytesUnidade}`}
           </span>
           <span aria-hidden="true">·</span>
@@ -492,7 +497,7 @@ export function CompressorWidget({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {copy.limiteLabel}: {formatBytesLocal(limiteBytes, idioma)}
+            {copy.limiteLabel}: {formatBytesLocal(effectiveLimiteBytes, idioma)}
           </span>
           <span aria-hidden="true">·</span>
           <span>{uploadedBytes ? copy.origemArquivoLocal : 'UTF-8'}</span>

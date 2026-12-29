@@ -2,7 +2,14 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { CompressorWidget, type ResultadoWidget } from './index';
+import {
+  CompressorWidget,
+  DEFAULT_LIMITE_BYTES,
+  MAX_LIMITE_BYTES,
+  normalizarLimiteBytes,
+  type ResultadoWidget,
+} from './index';
+import { CODEC_LIMITS } from '../core/cld1';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 interface MockWorkerInstance {
@@ -422,5 +429,92 @@ describe('<CompressorWidget />', () => {
     });
     expect(screen.getByText(/Será baixado com extensão \.bin/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Baixar restaurado' })).toBeTruthy();
+  });
+
+  test('T-05a: normalizarLimiteBytes aplica clamp em 64 MiB e fallback seguro de 8 MiB', () => {
+    expect(MAX_LIMITE_BYTES).toBe(CODEC_LIMITS.MAX_DECODED_BYTES);
+    expect(normalizarLimiteBytes(Infinity)).toBe(MAX_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(Number.MAX_SAFE_INTEGER)).toBe(MAX_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(MAX_LIMITE_BYTES + 1)).toBe(MAX_LIMITE_BYTES);
+
+    expect(normalizarLimiteBytes(-Infinity)).toBe(DEFAULT_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(0)).toBe(DEFAULT_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(-1024)).toBe(DEFAULT_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(Number.NaN)).toBe(DEFAULT_LIMITE_BYTES);
+    expect(normalizarLimiteBytes(undefined)).toBe(DEFAULT_LIMITE_BYTES);
+
+    expect(normalizarLimiteBytes(12345)).toBe(12345);
+  });
+
+  test('T-05b: componente aplica clamp efetivo e rejeita arquivo acima do teto sem ler arrayBuffer', async () => {
+    const createSizedFileMock = (size: number, name: string) => {
+      const file = new File(['x'], name, { type: 'text/plain' });
+      const arrayBufferSpy = vi.fn(async () => new ArrayBuffer(0));
+      Object.defineProperty(file, 'size', { value: size });
+      Object.defineProperty(file, 'arrayBuffer', { value: arrayBufferSpy });
+      return { file, arrayBufferSpy };
+    };
+
+    // Caso 1: limiteBytes = Infinity e valor gigante finito → teto efetivo 64 MiB
+    for (const hugeLimit of [Infinity, Number.MAX_SAFE_INTEGER]) {
+      const viewHuge = render(<CompressorWidget idioma="pt-BR" limiteBytes={hugeLimit} />);
+      expect(viewHuge.container.textContent).toContain('limite: 64,00 MB');
+      const over64 = createSizedFileMock(MAX_LIMITE_BYTES + 1, 'gigante.bin');
+      fireEvent.change(screen.getByLabelText('Enviar arquivo'), {
+        target: { files: [over64.file] },
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toContain('64,00 MB');
+      });
+      expect(over64.arrayBufferSpy).not.toHaveBeenCalled();
+      expect(createdWorkers.length).toBe(0);
+      cleanup();
+    }
+
+    // Caso 2: limiteBytes = 0 / negativo / NaN → fallback para 8 MiB
+    for (const invalidLimit of [0, -500, Number.NaN]) {
+      const view = render(<CompressorWidget idioma="pt-BR" limiteBytes={invalidLimit} />);
+      expect(view.container.textContent).toContain('limite: 8,00 MB');
+      const over8 = createSizedFileMock(DEFAULT_LIMITE_BYTES + 1, 'grande.bin');
+      fireEvent.change(screen.getByLabelText('Enviar arquivo'), {
+        target: { files: [over8.file] },
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toContain('8,00 MB');
+      });
+      expect(over8.arrayBufferSpy).not.toHaveBeenCalled();
+      expect(createdWorkers.length).toBe(0);
+      cleanup();
+    }
+  });
+
+  test('E-02: worker.onerror preserva mensagem original e orienta sobre worker-src self blob:', async () => {
+    render(<CompressorWidget idioma="pt-BR" />);
+
+    fireEvent.change(screen.getByLabelText('Texto ou JSON para comprimir'), {
+      target: { value: 'dados' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+
+    const w1 = createdWorkers[0];
+    act(() => {
+      w1.emitError('Script load failed');
+    });
+    await waitFor(() => {
+      const msg = screen.getByRole('alert').textContent ?? '';
+      expect(msg).toContain('Script load failed');
+      expect(msg).toContain("worker-src 'self' blob:");
+    });
+
+    // Segunda falha sem mensagem no ErrorEvent ainda deve orientar sobre CSP
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+    const w2 = createdWorkers[1];
+    act(() => {
+      w2.emitError('');
+    });
+    await waitFor(() => {
+      const msg = screen.getByRole('alert').textContent ?? '';
+      expect(msg).toContain("worker-src 'self' blob:");
+    });
   });
 });
