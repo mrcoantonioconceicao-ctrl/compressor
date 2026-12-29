@@ -19,7 +19,7 @@ cargo install wasm-pack --locked
 # Linux (Debian/Ubuntu): sudo apt-get install -y clang llvm
 # macOS (Homebrew):      brew install llvm
 
-# 2. Compilar os dois alvos (nodejs → pkg/ e no-modules → pkg-web/) com F1-01 garantido
+# 2. Compilar os dois alvos (nodejs → pkg/ e web/ESM → pkg-web/) com F1-01 garantido
 npm run build:wasm
 
 # 3. Rodar a medição comparativa oficial sem contorno manual

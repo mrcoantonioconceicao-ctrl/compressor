@@ -11,6 +11,7 @@ const originalRevokeObjectURL = URL.revokeObjectURL;
 
 interface FakeWorkerHandle {
   url: string | URL;
+  options?: WorkerOptions;
   onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror: ((event: MessageEvent) => void) | null;
@@ -26,14 +27,16 @@ function installMockWorker(): void {
   fakeWorkers = [];
   class FakeWorker {
     public url: string | URL;
+    public options?: WorkerOptions;
     public onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null = null;
     public onerror: ((event: ErrorEvent) => void) | null = null;
     public onmessageerror: ((event: MessageEvent) => void) | null = null;
     public terminate = vi.fn();
     public postMessage = vi.fn();
 
-    constructor(url: string | URL) {
+    constructor(url: string | URL, options?: WorkerOptions) {
       this.url = url;
+      this.options = options;
       fakeWorkers.push(this as unknown as FakeWorkerHandle);
     }
 
@@ -248,9 +251,10 @@ describe('src/embed: API global CompressorWidget.mount + Shadow DOM', () => {
     });
   });
 
-  test('createEmbedWorker revoga Blob URL ao encerrar e informa CSP se Blob for bloqueado', () => {
+  test('createEmbedWorker cria module Worker via Blob URL, revoga ao encerrar e informa CSP se Blob for bloqueado', () => {
     const worker = createEmbedWorker('self.onmessage = () => {};');
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(fakeWorkers[0].options?.type).toBe('module');
     worker.terminate();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-worker-url');
 

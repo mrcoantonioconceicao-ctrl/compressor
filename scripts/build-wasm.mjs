@@ -85,18 +85,18 @@ function main() {
   const nodeWasmSize = fs.statSync(nodeWasmPath).size;
   console.log(`[build-wasm] pkg/motor_poc_bg.wasm: ${nodeWasmSize.toLocaleString('pt-BR')} B`);
 
-  // 2. Build navegador/Worker (no-modules — compatível com Blob URL Worker via importScripts)
+  // 2. Build navegador/Worker (web/ESM — compatível com import() dinâmico em Worker module)
   if (!nodeOnly) {
-    console.log('[build-wasm] Compilando target no-modules (release, wasm-opt=false)...');
+    console.log('[build-wasm] Compilando target web (ESM, release, wasm-opt=false)...');
     execFileSync(
       'wasm-pack',
-      ['build', crateDir, '--target', 'no-modules', '--release', '--out-dir', 'pkg-web'],
+      ['build', crateDir, '--target', 'web', '--release', '--out-dir', 'pkg-web'],
       { cwd: rootDir, env, stdio: 'inherit' }
     );
     const webWasmPath = path.join(pkgWebDir, 'motor_poc_bg.wasm');
     const webJsPath = path.join(pkgWebDir, 'motor_poc.js');
     if (!fs.existsSync(webWasmPath) || !fs.existsSync(webJsPath)) {
-      throw new Error('Artefatos esperados ausentes após build no-modules (pkg-web/).');
+      throw new Error('Artefatos esperados ausentes após build web/ESM (pkg-web/).');
     }
     const webWasmSize = fs.statSync(webWasmPath).size;
     console.log(`[build-wasm] pkg-web/motor_poc_bg.wasm: ${webWasmSize.toLocaleString('pt-BR')} B`);

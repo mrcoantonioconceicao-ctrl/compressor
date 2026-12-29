@@ -25,9 +25,28 @@ const HAS_REAL_WEB_WASM = fs.existsSync(webWasmBinPath) && fs.existsSync(webWasm
 const HAS_REAL_NODE_WASM = fs.existsSync(nodeWasmJsPath);
 
 // Cabeçalho WASM mínimo válido (8 bytes: magic "\0asm" + version 1), usado APENAS no T-18
-// quando o binário real não existe neste ambiente, exclusivamente para acionar o bloqueio
-// real de CSP (WebAssembly.CompileError) no Chromium. Nunca simula compressão.
+// e no smoke F2-01 quando o binário real não existe neste ambiente, exclusivamente para
+// acionar CompileError real de CSP ou provar o import() ESM no Worker. Nunca simula compressão.
 const MINIMAL_WASM_CSP_PROBE = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+
+// Glue ESM mínimo (contrato `wasm-pack --target web`) usado apenas no smoke F2-01.
+// Não comprime: lança um sentinela comprovando que o Worker carregou o módulo ESM,
+// passou `{ module_or_path: WebAssembly.Module }` e invocou `comprimir(bytes, nivel)`.
+const F201_ESM_GLUE_PROBE = `
+let receivedModule = false;
+export default async function init(arg) {
+  receivedModule = Boolean(arg && arg.module_or_path instanceof WebAssembly.Module);
+}
+export function comprimir(bytes, nivel) {
+  throw new Error('F2-01_ESM_GLUE_CALLED:module=' + receivedModule + ':nivel=' + nivel + ':bytes=' + bytes.byteLength);
+}
+export function descomprimir() {
+  throw new Error('F2-01_ESM_GLUE_DECOMPRESS_CALLED');
+}
+`;
+
+// Glue estilo `no-modules` legado usado apenas no smoke F2-01 para confirmar rejeição orientada.
+const F201_LEGACY_NO_MODULES_PROBE = `let wasm_bindgen = function() {};`;
 
 const PURE_HTML_PAGE = `<!doctype html>
 <html lang="pt-BR">
@@ -130,10 +149,28 @@ test.beforeAll(async () => {
       return;
     }
 
-    // Sonda mínima de 8 B exclusivamente para T-18 acionar CompileError real de CSP no Chromium.
+    // Sonda mínima de 8 B exclusivamente para T-18 e smoke F2-01 no Chromium.
     if (reqUrl === '/csp-probe/motor_poc_bg.wasm') {
       res.writeHead(200, { 'Content-Type': 'application/wasm' });
       res.end(webWasmBytes ?? MINIMAL_WASM_CSP_PROBE);
+      return;
+    }
+
+    if (reqUrl === '/f201-probe/motor_poc_bg.wasm') {
+      res.writeHead(200, { 'Content-Type': 'application/wasm' });
+      res.end(MINIMAL_WASM_CSP_PROBE);
+      return;
+    }
+
+    if (reqUrl === '/f201-probe/motor_poc.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(F201_ESM_GLUE_PROBE);
+      return;
+    }
+
+    if (reqUrl === '/f201-probe/legacy-no-modules.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(F201_LEGACY_NO_MODULES_PROBE);
       return;
     }
 
@@ -381,6 +418,17 @@ test.describe('T-17 (WASM real no Worker)', () => {
   });
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
+  // Observa (sem mockar) a criação real do Worker module via Blob URL
+  await page.addInitScript(() => {
+    const OriginalWorker = window.Worker;
+    window.__observedWorkersV3 = [];
+    window.Worker = function ObservedWorker(scriptURL, options) {
+      window.__observedWorkersV3.push({ url: String(scriptURL), type: options?.type ?? 'classic' });
+      return new OriginalWorker(scriptURL, options);
+    };
+    window.Worker.prototype = OriginalWorker.prototype;
+  });
+
   await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
 
   await page.evaluate(() => {
@@ -472,9 +520,86 @@ test.describe('T-17 (WASM real no Worker)', () => {
   expect(isolation.ok).toBe(true);
   expect(isolation.left).toBe(0);
 
+  const observedWorkers = await page.evaluate(() => window.__observedWorkersV3);
+  expect(observedWorkers.some((w) => w.url.startsWith('blob:') && w.type === 'module')).toBe(true);
+
   expect(externalRequests).toEqual([]);
   expect(pageErrors).toEqual([]);
   });
+});
+
+test('F2-01 (smoke ESM no Worker real, sem simular zstd): embed carrega glue target web via import() em module Worker e rejeita no-modules legado', async ({
+  page,
+}) => {
+  const externalRequests = [];
+  const pageErrors = [];
+
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith('blob:') && !url.startsWith('data:') && !url.startsWith(baseUrl)) {
+      externalRequests.push(url);
+    }
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.addInitScript(() => {
+    const OriginalWorker = window.Worker;
+    window.__f201Workers = [];
+    window.Worker = function ObservedWorker(scriptURL, options) {
+      window.__f201Workers.push({ url: String(scriptURL), type: options?.type ?? 'classic' });
+      return new OriginalWorker(scriptURL, options);
+    };
+    window.Worker.prototype = OriginalWorker.prototype;
+  });
+
+  await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+
+  // 1. Glue ESM (target web): deve ser importado via import(), receber WebAssembly.Module e chamar comprimir(bytes, 3)
+  await page.evaluate(() => {
+    window.__f201Inst = window.CompressorWidget.mount('#compressor-root', {
+      tema: 'claro',
+      idioma: 'pt-BR',
+      wasmUrl: '/f201-probe/motor_poc_bg.wasm',
+      wasmGlueUrl: '/f201-probe/motor_poc.js',
+    });
+  });
+
+  const rootLocator = page.locator('#compressor-root');
+  await rootLocator.locator('textarea').fill('{"probe":"f2-01"}');
+  await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
+
+  const alert = rootLocator.getByRole('alert');
+  await expect(alert).toBeVisible({ timeout: 10_000 });
+  const alertText = (await alert.textContent()) || '';
+  expect(alertText).toContain('F2-01_ESM_GLUE_CALLED:module=true:nivel=3:bytes=17');
+
+  const workers = await page.evaluate(() => window.__f201Workers);
+  expect(workers.some((w) => w.url.startsWith('blob:') && w.type === 'module')).toBe(true);
+
+  await page.evaluate(() => window.__f201Inst.destroy());
+
+  // 2. Glue legado `no-modules`: deve falhar de forma orientada (sem travar e sem fallback silencioso)
+  await page.evaluate(() => {
+    window.__f201Inst = window.CompressorWidget.mount('#compressor-root', {
+      tema: 'claro',
+      idioma: 'pt-BR',
+      wasmUrl: '/f201-probe/motor_poc_bg.wasm',
+      wasmGlueUrl: '/f201-probe/legacy-no-modules.js',
+    });
+  });
+
+  await rootLocator.locator('textarea').fill('{"probe":"legacy"}');
+  await rootLocator.getByRole('button', { name: 'Comprimir e verificar' }).click();
+
+  await expect(alert).toBeVisible({ timeout: 10_000 });
+  const legacyText = (await alert.textContent()) || '';
+  expect(legacyText).toContain('target web');
+  expect(legacyText).toContain('CLD1 v2');
+
+  await page.evaluate(() => window.__f201Inst.destroy());
+
+  expect(externalRequests).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
 test('T-18: CSP bloqueando WebAssembly (sem wasm-unsafe-eval) orienta claramente e permite usar CLD1 v2 sem travar', async ({

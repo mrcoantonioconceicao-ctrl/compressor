@@ -35,7 +35,7 @@ export type WorkerErrorCode =
 export interface WasmWorkerConfig {
   /** URL mesma-origem do artefato irmão `motor_poc_bg.wasm`. */
   wasmUrl?: string;
-  /** URL mesma-origem do glue JS `motor_poc.js` (target `no-modules` ou `web`). */
+  /** URL mesma-origem do glue JS ESM `motor_poc.js` (target `web`). */
   wasmGlueUrl?: string;
   /** Origem da página hospedeira (para validar mesma-origem dentro de Blob URL Workers). */
   hostOrigin?: string;
@@ -213,7 +213,7 @@ export interface CompressorWidgetProps {
   modoPadrao?: MotorCodecWidget;
   /** URL mesma-origem opcional para `motor_poc_bg.wasm` (arquivo irmão). */
   wasmUrl?: string;
-  /** URL mesma-origem opcional para `motor_poc.js` (target `no-modules` ou `web`). */
+  /** URL mesma-origem opcional para `motor_poc.js` (target `web` / ESM). */
   wasmGlueUrl?: string;
   onResultado?: (resultado: ResultadoWidget) => void;
   className?: string;

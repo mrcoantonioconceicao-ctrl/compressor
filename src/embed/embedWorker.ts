@@ -45,7 +45,7 @@ export function createEmbedWorker(workerCodeOverride?: string): Worker {
   };
 
   try {
-    const worker = new Worker(blobUrl);
+    const worker = new Worker(blobUrl, { type: 'module' });
     const originalTerminate = worker.terminate.bind(worker);
     worker.terminate = () => {
       revoke();

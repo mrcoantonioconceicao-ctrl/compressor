@@ -88,11 +88,11 @@ Corpora sintéticos determinísticos (seed `20261228`, `Node v22.24.0`, `linux 4
 
 Resultados completos de `CLD1 v2`, `gzip-6/9` e `zstd` nativo em [`docs/benchmark.md`](docs/benchmark.md). Números da Fase 0 Rust/WASM (`zstd-1/3/19` em `.wasm`) em [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md).
 
-## Tamanhos medidos dos artefatos (Fase 2)
+## Tamanhos medidos dos artefatos (pós-F2-01)
 
-- **`dist-embed/compressor-widget.js`**: `315.615 B` (`308,22 KB` | gzip: `93.642 B` / `91,45 KB`), Worker embutido: `37.852 chars`.
-- **`dist-lib/`**: `index.js` `36.804 B` (gzip `10.402 B`), `index.cjs` `29.544 B`, `react.js` `91.229 B`, `embed.js` `112.409 B`, `styles.css` `17.951 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
-- **Artefato irmão `.wasm`** (`crates/motor-poc/pkg-web/motor_poc_bg.wasm`): `719.654 B` cru (medido externamente na Fase 0; build `pkg-web/` com `wasm-opt = false` pendente neste ambiente sem Rust/clang).
+- **`dist-embed/compressor-widget.js`**: `315.388 B` (`308,00 KB` | gzip: `93.643 B` / `91,45 KB`), Worker embutido: `37.610 chars`.
+- **`dist-lib/`**: `index.js` `36.804 B` (gzip `10.402 B`), `index.cjs` `29.544 B`, `react.js` `91.008 B`, `embed.js` `112.188 B`, `styles.css` `17.951 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
+- **Artefato irmão `.wasm`** (`crates/motor-poc/pkg-web/motor_poc_bg.wasm`): `719.654 B` cru (medido externamente na Fase 0; build `pkg-web/` com `wasm-opt = false` e target `web`/ESM pendente neste ambiente sem Rust/clang).
 
 ## Documentação detalhada
 

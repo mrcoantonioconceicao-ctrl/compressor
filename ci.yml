@@ -1,4 +1,4 @@
-# Mova/sincronize este arquivo manualmente para .github/workflows/ci.yml para ativar no GitHub Actions.
+# Espelho de .github/workflows/ci.yml — mantenha ambos sincronizados.
 name: CI
 
 on:
@@ -52,4 +52,51 @@ jobs:
         run: npm test
 
       - name: Executar testes E2E em Chromium real
+        run: npm run test:e2e
+
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências JS
+        run: npm ci
+
+      - name: Setup Rust + target wasm32-unknown-unknown
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo/target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/motor-poc
+
+      - name: Instalar clang, llvm e wasm-pack
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm
+          command -v wasm-pack >/dev/null || curl -sSfL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+
+      - name: Compilar motor Rust/WASM (nodejs e no-modules)
+        run: npm run build:wasm
+
+      - name: Provar F1-01 (benchmark com --require-wasm sem contorno)
+        run: node scripts/benchmark-rust-wasm.mjs --require-wasm
+
+      - name: Executar testes unitários com WASM real (T-14 e T-15)
+        run: npx vitest run src/core/cld1v3.wasm.test.mjs
+
+      - name: Instalar Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes E2E com WASM real (T-07, T-08, T-17, T-18)
         run: npm run test:e2e

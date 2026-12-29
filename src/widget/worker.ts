@@ -35,14 +35,10 @@ interface WasmBindgenModule {
   descomprimir: (bytes: Uint8Array) => Uint8Array;
 }
 
-type WasmBindgenInit = ((moduleOrPath: WebAssembly.Module | ArrayBuffer | Uint8Array | string) => Promise<unknown>) & {
+interface WasmBindgenEsmExports {
+  default?: (input?: { module_or_path: WebAssembly.Module } | WebAssembly.Module) => Promise<unknown>;
   comprimir?: (bytes: Uint8Array, nivel: number) => Uint8Array;
   descomprimir?: (bytes: Uint8Array) => Uint8Array;
-};
-
-interface WorkerGlobalWithWasm {
-  importScripts?: (...urls: string[]) => void;
-  wasm_bindgen?: WasmBindgenInit;
 }
 
 const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
@@ -193,41 +189,27 @@ async function ensureWasmEngine(config?: WasmWorkerConfig): Promise<ZstdEngine> 
     );
   }
 
-  const workerGlobal = self as unknown as WorkerGlobalWithWasm;
   let bindings: WasmBindgenModule | null = null;
 
   try {
-    if (typeof workerGlobal.importScripts === 'function') {
-      workerGlobal.importScripts(glueUrl);
-      const initFn = workerGlobal.wasm_bindgen;
-      if (typeof initFn !== 'function') {
-        throw new Error('glue motor_poc.js não expôs wasm_bindgen.');
-      }
-      await initFn(compiledModule);
-      if (typeof initFn.comprimir !== 'function' || typeof initFn.descomprimir !== 'function') {
-        throw new Error('exports comprimir/descomprimir ausentes no módulo WASM.');
-      }
-      bindings = {
-        comprimir: (b, n) => initFn.comprimir!(b, n),
-        descomprimir: (b) => initFn.descomprimir!(b),
-      };
-    } else {
-      const mod = (await import(/* @vite-ignore */ glueUrl)) as {
-        default?: (m: WebAssembly.Module) => Promise<unknown>;
-        comprimir?: (bytes: Uint8Array, nivel: number) => Uint8Array;
-        descomprimir?: (bytes: Uint8Array) => Uint8Array;
-      };
-      if (typeof mod.default === 'function') {
-        await mod.default(compiledModule);
-      }
-      if (typeof mod.comprimir !== 'function' || typeof mod.descomprimir !== 'function') {
-        throw new Error('exports comprimir/descomprimir ausentes no módulo ESM WASM.');
-      }
-      bindings = {
-        comprimir: (b, n) => mod.comprimir!(b, n),
-        descomprimir: (b) => mod.descomprimir!(b),
-      };
+    // F2-01: o glue gerado por `wasm-pack --target web` é um módulo ESM puro,
+    // carregado via import() dinâmico nos dois caminhos (embed e React module Worker).
+    const mod = (await import(/* @vite-ignore */ glueUrl)) as WasmBindgenEsmExports;
+    if (typeof mod.default !== 'function') {
+      throw new Error(
+        'glue motor_poc.js não expõe init ESM default (gere pkg-web/ com `npm run build:wasm`, target web).'
+      );
     }
+    await mod.default({ module_or_path: compiledModule });
+    if (typeof mod.comprimir !== 'function' || typeof mod.descomprimir !== 'function') {
+      throw new Error(
+        'exports ESM comprimir/descomprimir ausentes no módulo motor_poc.js (target web).'
+      );
+    }
+    bindings = {
+      comprimir: (b, n) => mod.comprimir!(b, n),
+      descomprimir: (b) => mod.descomprimir!(b),
+    };
   } catch (err) {
     if (isWasmCspError(err)) {
       throw new CodecSecurityError(
