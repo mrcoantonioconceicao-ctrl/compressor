@@ -87,23 +87,23 @@ npm ci && npm run benchmark
 npm run build:wasm && npm run train:dict && npm run sync:wasm && node scripts/benchmark.mjs --require-wasm
 ```
 
-Corpora sintéticos determinísticos (seed `20261228`, pequeno `20280189`; `Node v22.24.0`, `linux 4.19.0-gvisor x64`):
+Razões medidas em auditoria (clone limpo da `main`, `node scripts/benchmark.mjs --require-wasm`, corpora sintéticos determinísticos seed `20261228`, pequeno `20280189`, 40 arquivos `1–10 KB`, mediana de 5 com aquecimento, **round-trip SHA-256 OK nas 32 linhas**):
 
-| Corpus | Original (B) | CLD1 v2 | gzip-6 (`node:zlib`) | zstd (`node:zlib`) | v3 WASM / +dict |
-| --- | ---: | ---: | ---: | ---: | :---: |
-| `json-licitacoes` | 2.500.451 | 256.862 B (`9,73x` / 89,7%) | 100.118 B (`24,98x` / 96,0%) | 106.235 B (`23,54x` / 95,8%) | PENDENTE* |
-| `logs-ndjson` | 2.500.246 | 475.945 B (`5,25x` / 81,0%) | 153.434 B (`16,30x` / 93,9%) | 186.908 B (`13,38x` / 92,5%) | PENDENTE* |
-| `texto-markdown` | 1.000.583 | 30.550 B (`32,75x` / 96,9%) | 18.445 B (`54,25x` / 98,2%) | 25.316 B (`39,52x` / 97,5%) | PENDENTE* |
-| `pequeno-40-arqs` | 219.076 | 92.321 B (`2,37x` / 57,9%) | 42.789 B (`5,12x` / 80,5%) | 45.005 B (`4,87x` / 79,5%) | PENDENTE* |
+| Corpus | Original | CLD1 v2 | v3 rápido | v3 forte | rápido+dict | forte+dict | gzip-6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `json-licitacoes` | 2.500.451 B | 9,73x | 23,52x | 39,34x | 23,55x | 36,92x | 24,98x |
+| `logs-ndjson` | 2.500.246 B | 5,25x | 13,38x | 22,05x | 13,29x | 20,87x | 16,30x |
+| `texto-markdown` | 1.000.583 B | 32,75x | 39,44x | 81,93x | 39,40x | 71,28x | 54,25x |
+| `pequeno 1–10 KB` | 219.076 B | 2,37x | 4,65x | 5,00x | 12,07x | 16,63x | 5,12x |
 
-*\*Linhas `v3 rápido/forte (WASM)` e `+dict` pendentes neste contêiner por ausência de Rust/clang/zstd e binários em `wasm/`. Tabela integral (incluindo `gzip-9`, ms e MB/s de enc/dec) e leitura honesta em [`docs/benchmark.md`](docs/benchmark.md).*
+**Leitura honesta:** nenhum modo vence taxa e velocidade ao mesmo tempo (`v3 rápido` prioriza latência e fica abaixo do `gzip-6` nos corpora grandes; `v3 forte` vence em taxa e é bem mais lento). O dicionário ajuda arquivo pequeno (`forte+dict 16,63x` vs `gzip-6 5,12x`) e atrapalha arquivo grande (`forte+dict` abaixo de `v3 forte` nos 3 corpora grandes) — por isso o corte automático `≤ 64 KiB`. Treino e avaliação vêm do mesmo gerador sintético (seeds disjuntas); o ganho em dados reais tende a ser menor. Tempos variam por máquina; tamanhos e razões não. Tabela completa (incluindo `gzip-9`, `zstd` nativo, ms/MB/s medidos localmente e SHA-256 dos corpora) em [`docs/benchmark.md`](docs/benchmark.md).
 
-## Tamanhos medidos dos artefatos (Fase 4 — antes dos binários `wasm/` pendentes)
+## Tamanhos medidos dos artefatos
 
 - **`dist-embed/compressor-widget.js`**: `322.279 B` (`314,73 KB` | gzip: `95.416 B` / `93,18 KB`), Worker embutido: `41.690 chars`.
 - **`dist-lib/`**: `index.js` `39.883 B` (gzip `11.299 B`), `index.cjs` `32.231 B`, `react.js` `97.880 B`, `embed.js` `119.909 B`, `styles.css` `18.634 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
-- **Tarball (`npm pack --dry-run`, com `wasm/manifest.json` apenas):** `239.786 B` compactado / `868.929 B` descompactado (`37` arquivos).
-- **Artefatos binários em `wasm/`:** `motor_poc_bg.wasm`, `motor_poc.js` (target `web`/ESM) e `niche-v1.dict` (`≤ 32 KiB`) **pendentes de build/treino** neste ambiente sem Rust/clang/zstd — veja [`docs/dicionario-e-artefatos.md`](docs/dicionario-e-artefatos.md).
+- **Artefatos binários em `wasm/` (`status: "ready"`, arquivos irmãos mesma-origem):** `motor_poc_bg.wasm` `739.999 B`, `motor_poc.js` `14.015 B` (target `web`/ESM), `niche-v1.dict` `32.768 B` (`dictId = 1`), `manifest.json` `822 B` — hashes SHA-256 em [`docs/dicionario-e-artefatos.md`](docs/dicionario-e-artefatos.md).
+- **Tarball (`npm pack --dry-run`, com `wasm/` completo):** `456.955 B` (`457,0 kB`) compactado / `1.657.564 B` descompactado (`40` arquivos).
 
 ## Documentação detalhada
 

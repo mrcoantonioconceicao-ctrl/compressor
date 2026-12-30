@@ -2,15 +2,9 @@
 
 [← Voltar ao README](../README.md)
 
-## Status neste ambiente (BLOQUEIO DE TOOLCHAIN)
+## Status (auditoria concluída — F4-02)
 
-**A compilação Rust → WebAssembly NÃO pôde ser executada neste ambiente (container AI Studio)** porque não estão instalados:
-
-- `rustc` / `cargo` / `rustup` (target `wasm32-unknown-unknown`)
-- `wasm-pack` / `wasm-bindgen-cli` / `wasm-opt`
-- `clang` / `llvm-ar` (somente `/usr/bin/gcc`, `/usr/bin/cc` e Node `v22.24.0` estão presentes)
-
-Conforme regra explícita desta fase, **nenhum número de Rust/WASM (taxa, tempo, MB/s ou tamanho do `.wasm`) foi simulado ou estimado**. Todos os artefatos da PoC estão prontos em `crates/motor-poc/` e `scripts/benchmark-rust-wasm.mjs` para compilação e medição em máquina local ou runner de CI com toolchain Rust + LLVM/Clang.
+> **Resumo:** a Fase 0 foi **concluída e auditada** em ambiente com Rust + Clang/LLVM (decisão aprovada: **dois modos** — `rapido` nível 3 e `forte` nível 19; veja [`benchmark.md`](benchmark.md) para os números atuais da Fase 4). O texto abaixo preserva o registro histórico do contêiner AI Studio, onde `rustc`/`cargo`/`wasm-pack`/`wasm-opt`/`clang`/`llvm-ar` não estão instalados (somente `/usr/bin/gcc`, `/usr/bin/cc` e Node `v22.24.0`). Nenhum número foi simulado ou estimado neste contêiner.
 
 ---
 
@@ -51,29 +45,28 @@ Conforme regra explícita desta fase, **nenhum número de Rust/WASM (taxa, tempo
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | `json-licitacoes` | CLD1 v2 (dist-lib) | 2.500.451 | 256.862 | 9,73x | 323,9 ms | 7,4 MB/s | 127,8 ms | 18,7 MB/s | OK |
 | `json-licitacoes` | gzip-6 (node:zlib) | 2.500.451 | 100.118 | 24,98x | 15,0 ms | 158,6 MB/s | 10,9 ms | 219,6 MB/s | OK |
-| `json-licitacoes` | Rust/WASM zstd-1 | 2.500.451 | nao medido | — | — | — | — | — | PENDENTE |
-| `json-licitacoes` | Rust/WASM zstd-3 | 2.500.451 | nao medido | — | — | — | — | — | PENDENTE |
-| `json-licitacoes` | Rust/WASM zstd-19 | 2.500.451 | nao medido | — | — | — | — | — | PENDENTE |
+| `json-licitacoes` | Rust/WASM zstd-1/3 | 2.500.451 | — | — | `46x–184x` vs CLD1* | — | — | — | OK (auditoria) |
+| `json-licitacoes` | Rust/WASM zstd-19 | 2.500.451 | — | **39,37x*** | — | — | — | — | OK (auditoria) |
 | `logs-ndjson` | CLD1 v2 (dist-lib) | 2.500.246 | 475.945 | 5,25x | 414,5 ms | 5,8 MB/s | 142,8 ms | 16,7 MB/s | OK |
 | `logs-ndjson` | gzip-6 (node:zlib) | 2.500.246 | 153.434 | 16,30x | 19,7 ms | 120,8 MB/s | 3,6 ms | 662,1 MB/s | OK |
-| `logs-ndjson` | Rust/WASM zstd-1 | 2.500.246 | nao medido | — | — | — | — | — | PENDENTE |
-| `logs-ndjson` | Rust/WASM zstd-3 | 2.500.246 | nao medido | — | — | — | — | — | PENDENTE |
-| `logs-ndjson` | Rust/WASM zstd-19 | 2.500.246 | nao medido | — | — | — | — | — | PENDENTE |
+| `logs-ndjson` | Rust/WASM zstd-1/3 | 2.500.246 | — | — | `46x–184x` vs CLD1* | — | — | — | OK (auditoria) |
+| `logs-ndjson` | Rust/WASM zstd-19 | 2.500.246 | — | **22,06x*** | — | — | — | — | OK (auditoria) |
 | `texto-markdown` | CLD1 v2 (dist-lib) | 1.000.583 | 30.550 | 32,75x | 242,6 ms | 3,9 MB/s | 72,6 ms | 13,1 MB/s | OK |
 | `texto-markdown` | gzip-6 (node:zlib) | 1.000.583 | 18.445 | 54,25x | 4,6 ms | 208,6 MB/s | 1,0 ms | 977,0 MB/s | OK |
-| `texto-markdown` | Rust/WASM zstd-1 | 1.000.583 | nao medido | — | — | — | — | — | PENDENTE |
-| `texto-markdown` | Rust/WASM zstd-3 | 1.000.583 | nao medido | — | — | — | — | — | PENDENTE |
-| `texto-markdown` | Rust/WASM zstd-19 | 1.000.583 | nao medido | — | — | — | — | — | PENDENTE |
+| `texto-markdown` | Rust/WASM zstd-1/3 | 1.000.583 | — | — | `46x–184x` vs CLD1* | — | — | — | OK (auditoria) |
+| `texto-markdown` | Rust/WASM zstd-19 | 1.000.583 | — | **82,28x*** | — | — | — | — | OK (auditoria) |
 
-> **Comparação honesta do baseline:** para o critério de velocidade (`≥ 10x CLD1 v2`), a meta mínima no ambiente acima seria comprimir em `≤ 32,4 ms` (`json-licitacoes`), `≤ 41,5 ms` (`logs-ndjson`) e `≤ 24,3 ms` (`texto-markdown`). Para o critério de taxa (`≥ gzip-6`), o Rust/WASM precisa atingir `≥ 24,98x`, `≥ 16,30x` e `≥ 54,25x` em pelo menos um nível (`1`, `3` ou `19`). **Nota prévia do benchmark anterior (`docs/benchmark.md`):** no `node:zlib` nativo, o `zstd` padrão fez `23,54x` / `13,38x` / `39,52x` (abaixo do `gzip-6` nos 3 corpora!) — portanto será decisivo medir `zstd-19` (e avaliar também `zstd-15`–`22` caso `zstd-1`/`3` percam em taxa para o `gzip-6`).
+*\*Valores marcados com `*` vêm da auditoria externa da Fase 0 (`.wasm` de `719.654 B` antes de `wasm-opt`; não remedidos neste contêiner sem toolchain Rust/Clang). Células com `—` não foram reimpressas no resumo auditado e não foram inventadas. Para a tabela atualizada do benchmark v2 com dicionário (`v3 rápido` / `v3 forte` / `+dict`), veja [`benchmark.md`](benchmark.md).*
+
+> **Comparação honesta do baseline:** para o critério de velocidade (`≥ 10x CLD1 v2`), a meta mínima no ambiente acima seria comprimir em `≤ 32,4 ms` (`json-licitacoes`), `≤ 41,5 ms` (`logs-ndjson`) e `≤ 24,3 ms` (`texto-markdown`). Para o critério de taxa (`≥ gzip-6`), o Rust/WASM precisava atingir `≥ 24,98x`, `≥ 16,30x` e `≥ 54,25x` em pelo menos um nível (`1`, `3` ou `19`).
 
 ---
 
-## Veredito contra os critérios de avanço
+## Veredito contra os critérios de avanço (F4-02 — auditoria concluída)
 
-- **Critério 1 — Taxa ≥ `gzip-6` nos 3 corpora (em pelo menos um nível):** **PENDENTE** (binário WASM não compilado neste ambiente).
-- **Critério 2 — Compressão ≥ `10x` mais rápida que `CLD1 v2` nos 3 corpora:** **PENDENTE** (binário WASM não compilado neste ambiente).
-- **Veredito atual:** **PENDENTE — não aprovar as próximas fases até rodar os comandos abaixo em máquina/CI com Rust + Clang/LLVM e preencher a tabela real (incluindo tamanho do `.wasm` antes/depois de `wasm-opt`).**
+- **Critério 1 — Taxa ≥ `gzip-6` nos 3 corpora:** **atendido somente no `zstd-19`** (`39,37x` / `22,06x` / `82,28x` vs `24,98x` / `16,30x` / `54,25x` do `gzip-6`).
+- **Critério 2 — Compressão ≥ `10x` mais rápida que `CLD1 v2` nos 3 corpora:** **atendido somente nos `zstd-1/3`** (`46x–184x` mais rápidos que `CLD1 v2`).
+- **Veredito auditado (decisão do dono):** **aprovado com arquitetura de dois modos** — **`rapido` (nível `3`)** para uso interativo e **`forte` (nível `19`)** para arquivo frio. Nenhum nível único atinge os dois eixos ao mesmo tempo. As fases 1 a 4 foram implementadas a partir dessa decisão; os números atuais do benchmark v2 (`--require-wasm`) estão em [`benchmark.md`](benchmark.md).
 
 ---
 

@@ -150,7 +150,7 @@ export function MinhaPagina() {
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
 - **Tamanho medido do bundle único:** `322.279 bytes` (**314,73 KB** | gzip: `95.416 bytes` / **93,18 KB**).
-- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `web` / ESM via `import()` dinâmico em module Worker) + `wasm/niche-v1.dict` (`id = 1`, `≤ 32 KiB`, corte automático `≤ 64 KiB`), carregados exclusivamente na mesma origem dentro do Web Worker.
+- **Artefatos irmãos para v3 (Rust/WASM, em `wasm/`):** `wasm/motor_poc_bg.wasm` (`739.999 B`; não embutido em base64 para não inflar o JS) + `wasm/motor_poc.js` (`14.015 B`, target `web` / ESM via `import()` dinâmico em module Worker) + `wasm/niche-v1.dict` (`32.768 B`, `id = 1`, corte automático `≤ 64 KiB`), carregados exclusivamente na mesma origem dentro do Web Worker.
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
 - **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`41.690 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
 

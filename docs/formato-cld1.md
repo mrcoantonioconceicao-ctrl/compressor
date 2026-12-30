@@ -47,7 +47,7 @@ Fidelidade garantida no modo JSON/texto: preservação exata de espaços em bran
 
 > **Justificativa da assinatura (1 linha):** manter o magic `CLD1` com byte de versão `3` permite reutilizar o detector de arquivos `.cljson` e distinguir `v1`, `v2` e `v3` por um único byte sem quebrar compatibilidade retroativa.
 
-O contêiner v3 está implementado em `src/core/cld1v3.ts` (reexportado por `src/core/index.ts` via `comprimirV3`, `descomprimirV3`, `verificarV3`). O widget React e o script embutível **ainda não usam v3** (isso é a Fase 2).
+O contêiner v3 está implementado em `src/core/cld1v3.ts` (reexportado por `src/core/index.ts` via `comprimirV3`, `descomprimirV3`, `verificarV3`) e integrado ao widget React e ao script embutível em dois modos (`v3-rapido` padrão e `v3-forte`), além do `CLD1` v2 inspecionável.
 
 ### Layout byte a byte
 
