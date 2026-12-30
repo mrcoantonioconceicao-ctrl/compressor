@@ -212,7 +212,7 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
     expect(embedBundle).not.toContain('CompressorWidgetBundle');
   });
 
-  it('T-10: tarball npm contem apenas arquivos da allowlist (dist-lib, dist-embed, README.md, LICENSE, package.json)', () => {
+  it('T-10: tarball npm contem apenas arquivos da allowlist (dist-lib, dist-embed, wasm, README.md, LICENSE, package.json)', () => {
     const raw = execFileSync('npm', ['pack', '--dry-run', '--json'], {
       cwd: rootDir,
       encoding: 'utf8',
@@ -227,7 +227,8 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
     const isAllowed = (filePath) =>
       exactAllowed.has(filePath) ||
       filePath.startsWith('dist-lib/') ||
-      filePath.startsWith('dist-embed/');
+      filePath.startsWith('dist-embed/') ||
+      filePath.startsWith('wasm/');
 
     const unexpected = files.filter((filePath) => !isAllowed(filePath));
     expect(unexpected, `arquivos fora da allowlist: ${unexpected.join(', ')}`).toEqual([]);
@@ -247,6 +248,13 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
     expect(files).toContain('package.json');
     expect(files.some((f) => f.startsWith('dist-lib/'))).toBe(true);
     expect(files.some((f) => f.startsWith('dist-embed/'))).toBe(true);
+    expect(files).toContain('wasm/manifest.json');
+    // Quando os binários reais estiverem compilados/treinados em wasm/, devem constar no tarball.
+    for (const bin of ['motor_poc_bg.wasm', 'motor_poc.js', 'niche-v1.dict']) {
+      if (fs.existsSync(path.join(rootDir, 'wasm', bin))) {
+        expect(files).toContain(`wasm/${bin}`);
+      }
+    }
   });
 
   it('F1-04: expoe API CLD1 v3 via ESM e CJS em dist-lib sem fallback silencioso', async () => {
@@ -292,5 +300,94 @@ describe('Empacotamento dist-lib (compressor-lossless)', () => {
 
     const reactEsm = await import('../../dist-lib/react.js');
     expect(reactEsm.DEFAULT_MOTOR_WIDGET).toBe('v3-rapido');
+    expect(typeof coreEsm.registrarDicionarioZstdV3).toBe('function');
+    expect(coreEsm.CLD1_V3_DICIONARIO_NICHO_ID).toBe(1);
+  });
+
+  it('T-21: check:wasm falha nomeando o arquivo quando um único byte é adulterado (prova negativa)', async () => {
+    const { createHash } = await import('node:crypto');
+    const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+    const checkScript = path.join(rootDir, 'scripts', 'check-wasm.mjs');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cld1-t21-wasm-'));
+
+    try {
+      const wasmSample = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+      const glueSample = Buffer.from('export default async function() {}\n', 'utf8');
+      const dictSample = Buffer.from([0x37, 0xa4, 0x30, 0xec, 0x01, 0x02, 0x03, 0x04]);
+
+      fs.writeFileSync(path.join(tmpDir, 'motor_poc_bg.wasm'), wasmSample);
+      fs.writeFileSync(path.join(tmpDir, 'motor_poc.js'), glueSample);
+      fs.writeFileSync(path.join(tmpDir, 'niche-v1.dict'), dictSample);
+      fs.writeFileSync(
+        path.join(tmpDir, 'manifest.json'),
+        JSON.stringify(
+          {
+            schemaVersion: 1,
+            status: 'ready',
+            target: 'web',
+            dictId: 1,
+            files: {
+              'motor_poc_bg.wasm': { bytes: wasmSample.byteLength, sha256: sha(wasmSample) },
+              'motor_poc.js': { bytes: glueSample.byteLength, sha256: sha(glueSample) },
+              'niche-v1.dict': { bytes: dictSample.byteLength, sha256: sha(dictSample) },
+            },
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+
+      // 1. Íntegro → exit 0
+      const okOut = execFileSync(
+        process.execPath,
+        [checkScript, '--dir', tmpDir, '--skip-source-compare'],
+        { cwd: rootDir, encoding: 'utf8' }
+      );
+      expect(okOut).toContain('OK:');
+
+      // 2. Adultera 1 byte em motor_poc_bg.wasm → exit != 0 e stderr nomeia motor_poc_bg.wasm
+      const badWasm = Buffer.from(wasmSample);
+      badWasm[badWasm.byteLength - 1] ^= 0x01;
+      fs.writeFileSync(path.join(tmpDir, 'motor_poc_bg.wasm'), badWasm);
+
+      let wasmErr = '';
+      let wasmExit = 0;
+      try {
+        execFileSync(process.execPath, [checkScript, '--dir', tmpDir, '--skip-source-compare'], {
+          cwd: rootDir,
+          encoding: 'utf8',
+          stdio: 'pipe',
+        });
+      } catch (err) {
+        wasmExit = err.status ?? 1;
+        wasmErr = String(err.stderr ?? '');
+      }
+      expect(wasmExit).not.toBe(0);
+      expect(wasmErr).toContain('motor_poc_bg.wasm');
+
+      // Restaura wasm e adultera 1 byte em niche-v1.dict → exit != 0 e stderr nomeia niche-v1.dict
+      fs.writeFileSync(path.join(tmpDir, 'motor_poc_bg.wasm'), wasmSample);
+      const badDict = Buffer.from(dictSample);
+      badDict[0] ^= 0x01;
+      fs.writeFileSync(path.join(tmpDir, 'niche-v1.dict'), badDict);
+
+      let dictErr = '';
+      let dictExit = 0;
+      try {
+        execFileSync(process.execPath, [checkScript, '--dir', tmpDir, '--skip-source-compare'], {
+          cwd: rootDir,
+          encoding: 'utf8',
+          stdio: 'pipe',
+        });
+      } catch (err) {
+        dictExit = err.status ?? 1;
+        dictErr = String(err.stderr ?? '');
+      }
+      expect(dictExit).not.toBe(0);
+      expect(dictErr).toContain('niche-v1.dict');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

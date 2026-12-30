@@ -62,7 +62,7 @@ O contêiner v3 está implementado em `src/core/cld1v3.ts` (reexportado por `src
 | `7` | `1 B` | `flags` | `0x00` (reservado; qualquer bit `!= 0` é rejeitado) |
 | `8..11` | `4 B` | `originalSize` | `uint32` little-endian (teto `64 MiB` = `67.108.864 B`) |
 | `12..15` | `4 B` | `payloadSize` | `uint32` little-endian (tamanho exato do payload zstd, `>= 1` e `<= 65 MiB`) |
-| `16..19` | `4 B` | `dictId` | `uint32` little-endian (`0` = sem dicionário; reservado para Fase 3) |
+| `16..19` | `4 B` | `dictId` | `uint32` little-endian (`0` = sem dicionário; `> 0` = ID do dicionário zstd registrado, ex.: `1` = nicho v1) |
 
 - **Payload** (offsets `20 .. 20 + payloadSize - 1`):
   - Saída bruta `zstd` (RFC 8878) produzida pelo motor Rust/WASM (`crates/motor-poc/`).
@@ -88,7 +88,9 @@ O contêiner v3 está implementado em `src/core/cld1v3.ts` (reexportado por `src
 | `INVALID_MODE` | Byte `6` fora de `{0x01, 0x02}` |
 | `INVALID_FLAGS` | Byte `7` diferente de `0x00` |
 | `OUTPUT_LIMIT_EXCEEDED` | `originalSize > 64 MiB`, `payloadSize > 65 MiB` ou saída real `> 64 MiB` |
-| `UNSUPPORTED_DICT_ID` | `dictId !== 0` (reservado para a Fase 3) |
+| `MISSING_DICTIONARY` | `dictId > 0` ausente ou desconhecido (nunca decodifica silenciosamente) |
+| `DICTIONARY_HASH_MISMATCH` | SHA-256 do dicionário diverge do hash declarado em `registrarDicionarioZstdV3` |
+| `UNSUPPORTED_DICT_ID` | Motor zstd carregado não expõe `compressWithDict`/`decompressWithDict` |
 | `WASM_UNAVAILABLE` | Motor Rust/WASM não carregado/registrado |
 | `ZSTD_ENCODE_ERROR` / `ZSTD_DECODE_ERROR` | Falha devolvida pelo motor zstd |
 | `LENGTH_MISMATCH` | Bytes decodificados `!== originalSize` declarado |

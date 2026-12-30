@@ -149,10 +149,10 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `315.388 bytes` (**308,00 KB** | gzip: `93.643 bytes` / **91,45 KB**).
-- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `web` / ESM via `import()` dinâmico em module Worker), carregados exclusivamente na mesma origem dentro do Web Worker.
+- **Tamanho medido do bundle único:** `316.933 bytes` (**309,50 KB** | gzip: `94.021 bytes` / **91,82 KB**).
+- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `web` / ESM via `import()` dinâmico em module Worker) + `wasm/niche-v1.dict` (`id = 1`, `≤ 32 KiB`), carregados exclusivamente na mesma origem dentro do Web Worker.
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
-- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`37.610 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
+- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`39.145 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
 
 ```html
 <div id="compressor"></div>
@@ -184,12 +184,12 @@ O pacote `compressor-lossless` está pronto para build e empacotamento local (`n
 
 | Subpath | Arquivo | Tamanho | Gzip | Observação |
 | --- | --- | --- | --- | --- |
-| `compressor-lossless` | `dist-lib/index.js` | `36.804 B` (35,94 KB) | `10.402 B` (10,16 KB) | Núcleo puro ESM (v1/v2 + API v3, zero React/DOM/CSS) |
-| `compressor-lossless` | `dist-lib/index.cjs` | `29.544 B` (28,85 KB) | `9.291 B` (9,07 KB) | Núcleo puro CJS (v1/v2 + API v3, zero React/DOM/CSS) |
-| `compressor-lossless/react` | `dist-lib/react.js` | `91.008 B` (88,88 KB) | `23.942 B` (23,38 KB) | `react`/`react-dom` como `peerDependencies`, `modoPadrao`/`wasmUrl`/`wasmGlueUrl` |
-| `compressor-lossless/react` | `dist-lib/react.cjs` | `78.620 B` (76,78 KB) | `22.033 B` (21,52 KB) | Versão CJS |
-| `compressor-lossless/embed` | `dist-lib/embed.js` | `112.188 B` (109,56 KB) | `28.400 B` (27,73 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
-| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `98.379 B` (96,07 KB) | `26.269 B` (25,65 KB) | Versão CJS |
+| `compressor-lossless` | `dist-lib/index.js` | `39.295 B` (38,37 KB) | `11.085 B` (10,83 KB) | Núcleo puro ESM (v1/v2 + API v3 + dicionários, zero React/DOM/CSS) |
+| `compressor-lossless` | `dist-lib/index.cjs` | `31.731 B` (30,99 KB) | `9.913 B` (9,68 KB) | Núcleo puro CJS (v1/v2 + API v3 + dicionários, zero React/DOM/CSS) |
+| `compressor-lossless/react` | `dist-lib/react.js` | `92.553 B` (90,38 KB) | `24.327 B` (23,76 KB) | `react`/`react-dom` como `peerDependencies`, `modoPadrao`/`wasmUrl`/`wasmGlueUrl` |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `80.165 B` (78,29 KB) | `22.426 B` (21,90 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `113.733 B` (111,07 KB) | `28.789 B` (28,11 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `99.924 B` (97,58 KB) | `26.664 B` (26,04 KB) | Versão CJS |
 | `compressor-lossless/styles.css` | `dist-lib/styles.css` | `17.951 B` (17,53 KB) | `3.510 B` (3,43 KB) | CSS explícito (`.clw-*`) para consumidores React |
 
 Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
@@ -243,9 +243,13 @@ Notas sobre `--host=0.0.0.0` (I-01) e `metadata.json` (I-02): veja [`seguranca.m
 | `npm run build` | Gera a build de produção do app demo em `dist/` |
 | `npm run build:embed` | Gera o bundle único embutível em `dist-embed/compressor-widget.js` |
 | `npm run build:wasm` | Compila `crates/motor-poc` (`nodejs` → `pkg/` com `"type": "commonjs"` garantido e `web`/ESM → `pkg-web/`) |
+| `npm run train:dict` | Treina `wasm/niche-v1.dict` (`id = 1`, `≤ 32 KiB`) com amostras sintéticas disjuntas (`CORPUS_SEED ^ 0xD1C7`) |
+| `npm run sync:wasm` | Copia `pkg-web/` + `niche-v1.dict` para `wasm/` e atualiza SHA-256 em `wasm/manifest.json` |
 | `npm run check:embed` | Falha (exit 1) se `dist-embed/compressor-widget.js` estiver ausente ou dessincronizado do fonte |
 | `npm run build:lib` | Gera a biblioteca npm em `dist-lib/` (ESM, CJS, `.d.ts`, `.d.cts` e `styles.css`) |
 | `npm run check:lib` | Falha (exit 1) se `dist-lib/` estiver ausente, com arquivos extras/faltantes ou dessincronizado do fonte |
+| `npm run check:wasm` | Falha (exit 1) nomeando o arquivo se `wasm/` estiver pendente, adulterado ou defasado de `pkg-web/` |
 | `npm run benchmark` | Gera corpora sintéticos determinísticos, mede CLD1 v2 (`dist-lib/index.js`) vs `gzip-6`/`gzip-9`/`zstd` nativo (`node:zlib`) e verifica round-trip SHA-256 |
+| `npm run benchmark:dict` | Compara `zstd-3`/`zstd-19` com e sem dicionário no corpus pequeno (1–10 KB) e nos 3 corpora grandes (critério `≥ +5%`) |
 | `npm run preview` | Serve localmente a build de produção |
 | `npm run clean` | Remove os diretórios de build (`dist`, `dist-embed` e `dist-lib`) |

@@ -14,7 +14,7 @@ import type { DadoEntrada } from './types';
  *   7      (1 B): flags = 0x00 (reservado; bits != 0 são rejeitados)
  *   8..11  (4 B): originalSize (uint32 LE; teto CODEC_LIMITS.MAX_DECODED_BYTES = 64 MiB)
  *   12..15 (4 B): payloadSize (uint32 LE; comprimento exato do payload zstd, >= 1)
- *   16..19 (4 B): dictId (uint32 LE; 0 = sem dicionário nesta fase; reservado para Fase 3)
+ *   16..19 (4 B): dictId (uint32 LE; 0 = sem dicionário; > 0 = ID do dicionário zstd registrado)
  *
  * Payload:
  *   20..(20 + payloadSize - 1): bytes zstd produzidos pelo motor Rust/WASM.
@@ -57,18 +57,39 @@ export const CLD1_V3_NIVEIS: Readonly<Record<ModoV3, 3 | 19>> = Object.freeze({
  */
 export const CLD1_V3_MODO_PADRAO: ModoV3 = 'rapido';
 
+export const CLD1_V3_DICT_ID_SEM_DICIONARIO = 0;
+export const CLD1_V3_DICIONARIO_NICHO_ID = 1;
+export const CLD1_V3_GANHO_MINIMO_PADRAO_PCT = 5;
+
 export interface ZstdEngine {
   compress(bytes: Uint8Array, nivel: number): Uint8Array;
   decompress(bytes: Uint8Array): Uint8Array;
+  compressWithDict?(bytes: Uint8Array, nivel: number, dict: Uint8Array): Uint8Array;
+  decompressWithDict?(bytes: Uint8Array, dict: Uint8Array): Uint8Array;
+}
+
+export interface DicionarioZstdV3 {
+  id: number;
+  bytes: Uint8Array;
+  sha256?: string;
+  nome?: string;
 }
 
 export interface OpcoesCompressaoV3 {
   modo?: ModoV3;
   motor?: ZstdEngine;
+  /** ID numérico do dicionário (0 ou omitido = sem dicionário). */
+  dictId?: number;
+  /** Dicionário zstd explícito (usado junto com `dictId > 0`). */
+  dicionario?: Uint8Array;
 }
 
 export interface OpcoesDescompressaoV3 {
   motor?: ZstdEngine;
+  /** Dicionário zstd explícito para decodificar arquivo com `dictId > 0`. */
+  dicionario?: Uint8Array;
+  /** Mapa opcional `dictId -> bytes` usado antes do registro global. */
+  dicionarios?: Readonly<Record<number, Uint8Array>>;
 }
 
 export interface EncodeV3Result {
@@ -77,7 +98,7 @@ export interface EncodeV3Result {
   codec: CodecV3Nome;
   modo: ModoV3;
   nivelZstd: 3 | 19;
-  dictId: 0;
+  dictId: number;
   originalBytes: number;
   payloadBytes: number;
   headerBytes: number;
@@ -109,7 +130,7 @@ export interface ResultadoCompressaoV3 {
   codec: CodecV3Nome;
   modo: ModoV3;
   nivelZstd: 3 | 19;
-  dictId: 0;
+  dictId: number;
   overheadBytes: number;
   checksumVerificado: true;
   sha256: string;
@@ -157,6 +178,15 @@ const textEncoder = new TextEncoder();
 const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
 
 let registeredEngine: ZstdEngine | null = null;
+const registeredDicts = new Map<number, DicionarioZstdV3>();
+
+function bytesToHexLower(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
 
 /**
  * Registra (ou limpa com `null`) o motor zstd WASM global usado por padrão nas APIs v3.
@@ -168,6 +198,92 @@ export function registrarMotorZstdV3(motor: ZstdEngine | null): void {
 
 export function obterMotorZstdV3(): ZstdEngine | null {
   return registeredEngine;
+}
+
+/**
+ * Registra um dicionário zstd identificado por `id` (> 0).
+ * Se `sha256` for fornecido, valida imediatamente de forma síncrona (FIPS 180-4)
+ * e rejeita qualquer divergência com `CodecSecurityError('DICTIONARY_HASH_MISMATCH')`.
+ */
+export function registrarDicionarioZstdV3(dict: DicionarioZstdV3): void {
+  if (!Number.isInteger(dict.id) || dict.id <= 0 || dict.id > 0xffffffff) {
+    throw new CodecSecurityError(
+      'INVALID_DICT_ID',
+      `ID de dicionário v3 inválido: ${String(dict.id)}. Use inteiro entre 1 e 4294967295.`
+    );
+  }
+  if (!(dict.bytes instanceof Uint8Array) || dict.bytes.byteLength === 0) {
+    throw new CodecSecurityError(
+      'MISSING_DICTIONARY',
+      `Bytes do dicionário v3 (dictId=${dict.id}) ausentes ou vazios.`
+    );
+  }
+  const actualSha256 = bytesToHexLower(sha256BytesSync(dict.bytes));
+  if (dict.sha256 && dict.sha256.toLowerCase() !== actualSha256) {
+    throw new CodecSecurityError(
+      'DICTIONARY_HASH_MISMATCH',
+      `SHA-256 do dicionário dictId=${dict.id} diverge do esperado (obtido ${actualSha256}).`
+    );
+  }
+  registeredDicts.set(dict.id, {
+    id: dict.id,
+    bytes: dict.bytes.slice(),
+    sha256: actualSha256,
+    nome: dict.nome,
+  });
+}
+
+export function removerDicionarioZstdV3(id?: number): void {
+  if (typeof id === 'number') {
+    registeredDicts.delete(id);
+    return;
+  }
+  registeredDicts.clear();
+}
+
+export function obterDicionarioZstdV3(id: number): DicionarioZstdV3 | null {
+  return registeredDicts.get(id) ?? null;
+}
+
+export function listarDicionariosZstdV3(): number[] {
+  return Array.from(registeredDicts.keys()).sort((a, b) => a - b);
+}
+
+function resolveDictionary(
+  dictId: number,
+  explicitDict?: Uint8Array,
+  explicitMap?: Readonly<Record<number, Uint8Array>>
+): Uint8Array | null {
+  if (dictId === CLD1_V3_DICT_ID_SEM_DICIONARIO) {
+    return null;
+  }
+  if (explicitDict) {
+    if (explicitDict.byteLength === 0) {
+      throw new CodecSecurityError(
+        'MISSING_DICTIONARY',
+        `Dicionário explícito vazio para dictId=${dictId}.`
+      );
+    }
+    return explicitDict;
+  }
+  if (explicitMap && explicitMap[dictId]) {
+    const candidate = explicitMap[dictId];
+    if (candidate.byteLength === 0) {
+      throw new CodecSecurityError(
+        'MISSING_DICTIONARY',
+        `Dicionário vazio fornecido em opcoes.dicionarios[${dictId}].`
+      );
+    }
+    return candidate;
+  }
+  const registered = registeredDicts.get(dictId);
+  if (registered) {
+    return registered.bytes;
+  }
+  throw new CodecSecurityError(
+    'MISSING_DICTIONARY',
+    `Dicionário zstd ausente ou desconhecido para dictId=${dictId}. Carregue e registre o dicionário correspondente antes de descomprimir ou comprimir.`
+  );
 }
 
 function resolveEngine(explicit?: ZstdEngine): ZstdEngine {
@@ -340,12 +456,6 @@ function parseV3Header(bytes: Uint8Array): ParsedV3Header {
   }
 
   const dictId = readU32LE(bytes, 16);
-  if (dictId !== 0) {
-    throw new CodecSecurityError(
-      'UNSUPPORTED_DICT_ID',
-      `dictId=${dictId} não suportado nesta fase (apenas 0 = sem dicionário é aceito).`
-    );
-  }
 
   const expectedTotal = CLD1_V3_HEADER_BYTES + payloadSize + CLD1_V3_FOOTER_BYTES;
   if (bytes.byteLength < expectedTotal) {
@@ -396,12 +506,30 @@ export function encodeV3Container(
 
   const modo: ModoV3 = opcoes.modo ?? CLD1_V3_MODO_PADRAO;
   const { modoByte, nivelZstd } = resolveMode(modo);
+  const dictId = opcoes.dictId ?? CLD1_V3_DICT_ID_SEM_DICIONARIO;
+  if (!Number.isInteger(dictId) || dictId < 0 || dictId > 0xffffffff) {
+    throw new CodecSecurityError(
+      'INVALID_DICT_ID',
+      `dictId inválido: ${String(dictId)}. Use 0 (sem dicionário) ou inteiro entre 1 e 4294967295.`
+    );
+  }
+  const dictBytes = resolveDictionary(dictId, opcoes.dicionario);
   const engine = resolveEngine(opcoes.motor);
 
   const start = performance.now();
   let payload: Uint8Array;
   try {
-    payload = engine.compress(originalBytes, nivelZstd);
+    if (dictId !== CLD1_V3_DICT_ID_SEM_DICIONARIO && dictBytes) {
+      if (typeof engine.compressWithDict !== 'function') {
+        throw new CodecSecurityError(
+          'UNSUPPORTED_DICT_ID',
+          `O motor zstd carregado não suporta compressão com dicionário (dictId=${dictId}).`
+        );
+      }
+      payload = engine.compressWithDict(originalBytes, nivelZstd, dictBytes);
+    } else {
+      payload = engine.compress(originalBytes, nivelZstd);
+    }
   } catch (err) {
     if (err instanceof CodecSecurityError) throw err;
     throw new CodecSecurityError(
@@ -431,7 +559,7 @@ export function encodeV3Container(
   out[7] = CLD1_V3_FLAGS_NONE;
   writeU32LE(out, 8, originalBytes.byteLength);
   writeU32LE(out, 12, payload.byteLength);
-  writeU32LE(out, 16, 0); // dictId = 0 (reservado para Fase 3)
+  writeU32LE(out, 16, dictId);
   out.set(payload, CLD1_V3_HEADER_BYTES);
   out.set(checksum, CLD1_V3_HEADER_BYTES + payload.byteLength);
 
@@ -441,7 +569,7 @@ export function encodeV3Container(
     codec: 'zstd',
     modo,
     nivelZstd,
-    dictId: 0,
+    dictId,
     originalBytes: originalBytes.byteLength,
     payloadBytes: payload.byteLength,
     headerBytes: CLD1_V3_HEADER_BYTES,
@@ -453,7 +581,8 @@ export function encodeV3Container(
 
 /**
  * Decodifica e valida integralmente um contêiner CLD1 v3 (síncrono).
- * Sempre verifica cabeçalho, limites anti-bomba, tamanho exato e SHA-256 do rodapé.
+ * Sempre verifica cabeçalho, dicionário exigido (se `dictId > 0`), limites anti-bomba,
+ * tamanho exato e SHA-256 do rodapé.
  */
 export function decodeV3Container(
   bytes: Uint8Array,
@@ -461,11 +590,22 @@ export function decodeV3Container(
 ): DecodeV3Result {
   const start = performance.now();
   const parsed = parseV3Header(bytes);
+  const dictBytes = resolveDictionary(parsed.dictId, opcoes.dicionario, opcoes.dicionarios);
   const engine = resolveEngine(opcoes.motor);
 
   let decoded: Uint8Array;
   try {
-    decoded = engine.decompress(parsed.payload);
+    if (parsed.dictId !== CLD1_V3_DICT_ID_SEM_DICIONARIO && dictBytes) {
+      if (typeof engine.decompressWithDict !== 'function') {
+        throw new CodecSecurityError(
+          'UNSUPPORTED_DICT_ID',
+          `O motor zstd carregado não suporta descompressão com dicionário (dictId=${parsed.dictId}).`
+        );
+      }
+      decoded = engine.decompressWithDict(parsed.payload, dictBytes);
+    } else {
+      decoded = engine.decompress(parsed.payload);
+    }
   } catch (err) {
     if (err instanceof CodecSecurityError) throw err;
     throw new CodecSecurityError(
@@ -539,7 +679,10 @@ export async function comprimirV3(
 ): Promise<ResultadoCompressaoV3> {
   const inputBytes = normalizeInputV3(dado);
   const encoded = encodeV3Container(inputBytes, opcoes);
-  const decoded = decodeV3Container(encoded.bytes, { motor: opcoes.motor });
+  const decoded = decodeV3Container(encoded.bytes, {
+    motor: opcoes.motor,
+    dicionario: opcoes.dicionario,
+  });
 
   const [shaOriginal, shaRestaurado] = await Promise.all([
     sha256Hex(inputBytes),
@@ -568,7 +711,7 @@ export async function comprimirV3(
     codec: 'zstd',
     modo: encoded.modo,
     nivelZstd: encoded.nivelZstd,
-    dictId: 0,
+    dictId: encoded.dictId,
     overheadBytes: CLD1_V3_OVERHEAD_BYTES,
     checksumVerificado: true,
     sha256: shaOriginal,

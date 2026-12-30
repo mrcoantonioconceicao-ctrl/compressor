@@ -65,22 +65,22 @@ var c = new Uint32Array([
 	0xbef9a3f7,
 	0xc67178f2
 ]);
-function U(e, t) {
+function W(e, t) {
 	return e >>> t | e << 32 - t;
 }
-function W(e) {
+function G(e) {
 	let t = 0x6a09e667, n = 0xbb67ae85, r = 0x3c6ef372, i = 0xa54ff53a, a = 0x510e527f, o = 0x9b05688c, s = 528734635, l = 0x5be0cd19, u = /* @__PURE__ */ new Uint32Array(64), d = /* @__PURE__ */ new Uint8Array(64), f = e.byteLength, p = f - f % 64, m = (e, d) => {
 		for (let t = 0; t < 16; t++) {
 			let n = d + t * 4;
 			u[t] = (e[n] << 24 | e[n + 1] << 16 | e[n + 2] << 8 | e[n + 3]) >>> 0;
 		}
 		for (let e = 16; e < 64; e++) {
-			let t = (U(u[e - 15], 7) ^ U(u[e - 15], 18) ^ u[e - 15] >>> 3) >>> 0, n = (U(u[e - 2], 17) ^ U(u[e - 2], 19) ^ u[e - 2] >>> 10) >>> 0;
+			let t = (W(u[e - 15], 7) ^ W(u[e - 15], 18) ^ u[e - 15] >>> 3) >>> 0, n = (W(u[e - 2], 17) ^ W(u[e - 2], 19) ^ u[e - 2] >>> 10) >>> 0;
 			u[e] = u[e - 16] + t + u[e - 7] + n >>> 0;
 		}
 		let f = t, p = n, m = r, h = i, g = a, _ = o, v = s, y = l;
 		for (let e = 0; e < 64; e++) {
-			let t = (U(g, 6) ^ U(g, 11) ^ U(g, 25)) >>> 0, n = (g & _ ^ ~g & v) >>> 0, r = y + t + n + c[e] + u[e] >>> 0, i = ((U(f, 2) ^ U(f, 13) ^ U(f, 22)) >>> 0) + ((f & p ^ f & m ^ p & m) >>> 0) >>> 0;
+			let t = (W(g, 6) ^ W(g, 11) ^ W(g, 25)) >>> 0, n = (g & _ ^ ~g & v) >>> 0, r = y + t + n + c[e] + u[e] >>> 0, i = ((W(f, 2) ^ W(f, 13) ^ W(f, 22)) >>> 0) + ((f & p ^ f & m ^ p & m) >>> 0) >>> 0;
 			y = v, v = _, _ = g, g = h + r >>> 0, h = m, m = p, p = f, f = r + i >>> 0;
 		}
 		t = t + f >>> 0, n = n + p >>> 0, r = r + m >>> 0, i = i + h >>> 0, a = a + g >>> 0, o = o + _ >>> 0, s = s + v >>> 0, l = l + y >>> 0;
@@ -104,7 +104,7 @@ function W(e) {
 	return v;
 }
 // src/core/cld1.ts
-var G = Object.freeze({
+var K = Object.freeze({
 	MAX_DECODED_BYTES: 67108864,
 	MAX_DICT_ENTRIES: 65536,
 	MAX_TOKEN_BYTES: 1048576,
@@ -121,7 +121,7 @@ var G = Object.freeze({
 	76,
 	68,
 	49
-]), o = 1, s = 2, e = 32, l = 0, u = 1, d = 2, f = 127, p = 16511, m = 32, h = 224, g = 225, _ = 226, v = G.MAX_SEQ_WINDOW, y = 12, b = 3, x = new TextEncoder(), S = new TextDecoder("utf-8", { fatal: !0 }), C = class {
+]), o = 1, s = 2, e = 32, l = 0, u = 1, d = 2, f = 127, p = 16511, m = 32, h = 224, g = 225, _ = 226, v = K.MAX_SEQ_WINDOW, y = 12, b = 3, x = new TextEncoder(), S = new TextDecoder("utf-8", { fatal: !0 }), C = class {
 	constructor(e = 1024) {
 		this.len = 0, this.buf = new Uint8Array(Math.max(64, e));
 	}
@@ -145,13 +145,13 @@ var G = Object.freeze({
 	writeVarint(e) {
 		if (!Number.isInteger(e) || e < 0 || e > 0xffffffff) throw new i("VARINT_OUT_OF_RANGE", "Valor varint fora do intervalo uint32.");
 		let t = e >>> 0;
-		for (this.ensure(G.MAX_VARINT_BYTES); t >= 128;) this.buf[this.len++] = t & 127 | 128, t >>>= 7;
+		for (this.ensure(K.MAX_VARINT_BYTES); t >= 128;) this.buf[this.len++] = t & 127 | 128, t >>>= 7;
 		this.buf[this.len++] = t;
 	}
 	toUint8Array() {
 		return this.buf.slice(0, this.len);
 	}
-}, ee = class {
+}, w = class {
 	constructor(e) {
 		this.buf = e, this.offset = 0;
 	}
@@ -172,9 +172,9 @@ var G = Object.freeze({
 	}
 	readVarint() {
 		let e = 0, t = 0;
-		for (let n = 0; n < G.MAX_VARINT_BYTES; n++) {
+		for (let n = 0; n < K.MAX_VARINT_BYTES; n++) {
 			let r = this.readByte();
-			if (n === G.MAX_VARINT_BYTES - 1) {
+			if (n === K.MAX_VARINT_BYTES - 1) {
 				if (r & 128) throw new i("VARINT_OVERFLOW", "Varint excede o limite de 5 bytes.");
 				if (r & 240) throw new i("VARINT_OVERFLOW", "Varint excede o limite de 32 bits sem sinal.");
 			}
@@ -185,33 +185,33 @@ var G = Object.freeze({
 		throw new i("VARINT_INVALID", "Valor varint inválido no arquivo comprimido.");
 	}
 };
-function w(e) {
+function T(e) {
 	let t = e >>> 0, n = 1;
 	for (; t >= 128;) t >>>= 7, n++;
 	return n;
 }
-function T(e) {
-	return e <= f ? 1 : e <= p ? 2 : 1 + w(e);
-}
 function E(e) {
-	return e >= 1 && e <= m ? 1 + e : 1 + w(e) + e;
+	return e <= f ? 1 : e <= p ? 2 : 1 + T(e);
 }
 function D(e) {
-	return e === 32 || e === 9 || e === 10 || e === 13;
-}
-function te(e) {
-	return e >= 48 && e <= 57 || e === 45;
+	return e >= 1 && e <= m ? 1 + e : 1 + T(e) + e;
 }
 function O(e) {
-	return e >= 48 && e <= 57 || e === 45 || e === 43 || e === 46 || e === 101 || e === 69;
+	return e === 32 || e === 9 || e === 10 || e === 13;
 }
 function k(e) {
-	return e >= 48 && e <= 57 || e >= 65 && e <= 90 || e >= 97 && e <= 122 || e === 95 || e >= 192;
+	return e >= 48 && e <= 57 || e === 45;
 }
 function A(e) {
+	return e >= 48 && e <= 57 || e === 45 || e === 43 || e === 46 || e === 101 || e === 69;
+}
+function j(e) {
+	return e >= 48 && e <= 57 || e >= 65 && e <= 90 || e >= 97 && e <= 122 || e === 95 || e >= 192;
+}
+function M(e) {
 	return e.length < 6 ? !1 : e[0] === a[0] && e[1] === a[1] && e[2] === a[2] && e[3] === a[3];
 }
-function j(e, t) {
+function ee(e, t) {
 	if (x.encode(e).length <= t) return [e];
 	let n = [], r = 0, i = 0, a = 0;
 	for (; a < e.length;) {
@@ -220,8 +220,8 @@ function j(e, t) {
 	}
 	return r < e.length && n.push(e.slice(r)), n;
 }
-function M(e) {
-	if (e.byteLength > G.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `Entrada excede o limite máximo permitido (${G.MAX_DECODED_BYTES} bytes).`);
+function N(e) {
+	if (e.byteLength > K.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `Entrada excede o limite máximo permitido (${K.MAX_DECODED_BYTES} bytes).`);
 	let t = performance.now(), n = null;
 	try {
 		let t = S.decode(e), r = x.encode(t);
@@ -236,7 +236,7 @@ function M(e) {
 	} catch {
 		n = null;
 	}
-	let r = W(e), o = () => {
+	let r = G(e), o = () => {
 		let n = new C(6 + e.length + 32);
 		n.writeBytes(a), n.writeByte(s), n.writeByte(l), n.writeVarint(e.length), n.writeBytes(e), n.writeBytes(r);
 		let i = n.toUint8Array();
@@ -274,7 +274,7 @@ function M(e) {
 			let t = e.slice(0, 4096).match(/"[^"\n]{1,64}"\s*:/g);
 			return t && t.length >= 3 ? "json" : "text";
 		}
-	}(n), ee = c === "json" ? function(e) {
+	}(n), w = c === "json" ? function(e) {
 		let t = [], n = e.length, r = 0;
 		for (; r < n;) {
 			let i = e.charCodeAt(r);
@@ -301,23 +301,23 @@ function M(e) {
 					}
 				}
 				t.push(e.slice(r, Math.min(i, n))), r = Math.min(i, n);
-			} else if (D(i) || i === 44 || i === 123 || i === 125 || i === 91 || i === 93 || i === 58) {
+			} else if (O(i) || i === 44 || i === 123 || i === 125 || i === 91 || i === 93 || i === 58) {
 				let i = r;
 				for (r++; r < n;) {
 					let t = e.charCodeAt(r);
-					if (D(t) || t === 44 || t === 123 || t === 125 || t === 91 || t === 93 || t === 58) r++;
+					if (O(t) || t === 44 || t === 123 || t === 125 || t === 91 || t === 93 || t === 58) r++;
 					else break;
 				}
 				let a = e.slice(i, r);
 				if (a.length <= 24) t.push(a);
 				else for (let e = 0; e < a.length; e += 16) t.push(a.slice(e, e + 16));
-			} else if (te(i)) {
-				let i = r;
-				for (r++; r < n && O(e.charCodeAt(r));) r++;
-				t.push(e.slice(i, r));
 			} else if (k(i)) {
 				let i = r;
-				for (r++; r < n && k(e.charCodeAt(r));) r++;
+				for (r++; r < n && A(e.charCodeAt(r));) r++;
+				t.push(e.slice(i, r));
+			} else if (j(i)) {
+				let i = r;
+				for (r++; r < n && j(e.charCodeAt(r));) r++;
 				t.push(e.slice(i, r));
 			} else t.push(e[r]), r++;
 		}
@@ -326,23 +326,23 @@ function M(e) {
 		let t = [], n = e.length, r = 0;
 		for (; r < n;) {
 			let i = e.charCodeAt(r);
-			if (D(i)) {
+			if (O(i)) {
 				let i = r;
-				for (r++; r < n && D(e.charCodeAt(r));) r++;
+				for (r++; r < n && O(e.charCodeAt(r));) r++;
 				let a = e.slice(i, r);
 				for (let e = 0; e < a.length; e += 24) t.push(a.slice(e, e + 24));
 				continue;
 			}
-			if (k(i)) {
+			if (j(i)) {
 				let i = r;
-				for (r++; r < n && k(e.charCodeAt(r));) r++;
+				for (r++; r < n && j(e.charCodeAt(r));) r++;
 				t.push(e.slice(i, r));
 				continue;
 			}
 			let a = r;
 			for (r++; r < n;) {
 				let t = e.charCodeAt(r);
-				if (!D(t) && !k(t)) {
+				if (!O(t) && !j(t)) {
 					if (r - a >= 8) break;
 					r++;
 				} else break;
@@ -350,49 +350,49 @@ function M(e) {
 			t.push(e.slice(a, r));
 		}
 		return t;
-	}(n), A = [];
-	for (let e = 0; e < ee.length; e++) {
-		let t = ee[e];
+	}(n), M = [];
+	for (let e = 0; e < w.length; e++) {
+		let t = w[e];
 		if (t.length !== 0) {
-			if (t.length * 3 <= G.MAX_TOKEN_BYTES) A.push(t);
+			if (t.length * 3 <= K.MAX_TOKEN_BYTES) M.push(t);
 			else {
-				let e = j(t, G.MAX_TOKEN_BYTES);
-				for (let t = 0; t < e.length; t++) A.push(e[t]);
+				let e = ee(t, K.MAX_TOKEN_BYTES);
+				for (let t = 0; t < e.length; t++) M.push(e[t]);
 			}
 		}
 	}
-	if (A.length > G.MAX_TOTAL_TOKENS) return o();
-	let M = /* @__PURE__ */ new Map();
-	for (let e = 0; e < A.length; e++) {
-		let t = A[e], n = M.get(t);
-		n ? n.count++ : M.set(t, {
+	if (M.length > K.MAX_TOTAL_TOKENS) return o();
+	let N = /* @__PURE__ */ new Map();
+	for (let e = 0; e < M.length; e++) {
+		let t = M[e], n = N.get(t);
+		n ? n.count++ : N.set(t, {
 			count: 1,
 			bytes: x.encode(t)
 		});
 	}
-	let N = [];
-	for (let [e, t] of M) {
-		if (t.count < 2 || t.bytes.length === 0 || t.bytes.length > G.MAX_TOKEN_BYTES) continue;
-		let n = t.count * E(t.bytes.length), r = w(t.bytes.length) + t.bytes.length + t.count * 1;
-		n > r && N.push({
+	let P = [];
+	for (let [e, t] of N) {
+		if (t.count < 2 || t.bytes.length === 0 || t.bytes.length > K.MAX_TOKEN_BYTES) continue;
+		let n = t.count * D(t.bytes.length), r = T(t.bytes.length) + t.bytes.length + t.count * 1;
+		n > r && P.push({
 			token: e,
 			bytes: t.bytes,
 			count: t.count,
 			optimisticSavings: n - r
 		});
 	}
-	N.sort((e, t) => t.count === e.count ? t.optimisticSavings - e.optimisticSavings : t.count - e.count);
-	let P = [];
-	for (let e = 0; e < N.length && P.length < G.MAX_DICT_ENTRIES; e++) {
-		let t = N[e], n = T(P.length);
-		t.count * E(t.bytes.length) > w(t.bytes.length) + t.bytes.length + t.count * n && P.push(t);
+	P.sort((e, t) => t.count === e.count ? t.optimisticSavings - e.optimisticSavings : t.count - e.count);
+	let F = [];
+	for (let e = 0; e < P.length && F.length < K.MAX_DICT_ENTRIES; e++) {
+		let t = P[e], n = E(F.length);
+		t.count * D(t.bytes.length) > T(t.bytes.length) + t.bytes.length + t.count * n && F.push(t);
 	}
-	let F = /* @__PURE__ */ new Map(), I = [];
-	for (let e = 0; e < P.length; e++) {
-		let t = P[e];
-		F.set(t.token, e);
-		let n = T(e), r = t.count * E(t.bytes.length), i = w(t.bytes.length) + t.bytes.length + t.count * n;
-		I.push({
+	let I = /* @__PURE__ */ new Map(), L = [];
+	for (let e = 0; e < F.length; e++) {
+		let t = F[e];
+		I.set(t.token, e);
+		let n = E(e), r = t.count * D(t.bytes.length), i = T(t.bytes.length) + t.bytes.length + t.count * n;
+		L.push({
 			id: e,
 			token: t.token,
 			byteLength: t.bytes.length,
@@ -401,97 +401,97 @@ function M(e) {
 			refBytes: n
 		});
 	}
-	I.sort((e, t) => t.savedBytes - e.savedBytes);
-	let L = /* @__PURE__ */ new Map(), R = 0, z = new Int32Array(A.length), B = new Uint32Array(A.length);
-	for (let e = 0; e < A.length; e++) {
-		let t = A[e], n = L.get(t);
-		n === void 0 && (n = R++, L.set(t, n)), z[e] = n;
-		let r = F.get(t);
-		if (r !== void 0) B[e] = T(r);
+	L.sort((e, t) => t.savedBytes - e.savedBytes);
+	let R = /* @__PURE__ */ new Map(), z = 0, B = new Int32Array(M.length), V = new Uint32Array(M.length);
+	for (let e = 0; e < M.length; e++) {
+		let t = M[e], n = R.get(t);
+		n === void 0 && (n = z++, R.set(t, n)), B[e] = n;
+		let r = I.get(t);
+		if (r !== void 0) V[e] = E(r);
 		else {
-			let n = M.get(t);
-			B[e] = E(n.bytes.length);
+			let n = N.get(t);
+			V[e] = D(n.bytes.length);
 		}
 	}
-	let V = new C(Math.max(256, e.length) + 32);
-	V.writeBytes(a), V.writeByte(s), V.writeByte(c === "json" ? u : d), V.writeVarint(e.length);
-	let H = V.length;
-	V.writeVarint(P.length);
-	for (let e = 0; e < P.length; e++) {
-		let t = P[e].bytes;
-		V.writeVarint(t.length), V.writeBytes(t);
+	let H = new C(Math.max(256, e.length) + 32);
+	H.writeBytes(a), H.writeByte(s), H.writeByte(c === "json" ? u : d), H.writeVarint(e.length);
+	let U = H.length;
+	H.writeVarint(F.length);
+	for (let e = 0; e < F.length; e++) {
+		let t = F[e].bytes;
+		H.writeVarint(t.length), H.writeBytes(t);
 	}
-	let U = V.length - H, ne = V.length;
-	V.writeVarint(A.length);
-	let K = 0, q = 0, J = 0, Y = 0, X = /* @__PURE__ */ new Map(), Z = (e) => {
-		if (e + 2 >= A.length) return;
-		let t = `${z[e]}:${z[e + 1]}:${z[e + 2]}`, n = X.get(t);
-		n ? (n.push(e), n.length > y && n.shift()) : (n = [e], X.set(t, n));
-	}, Q = 0;
-	for (; Q < A.length;) {
+	let W = H.length - U, te = H.length;
+	H.writeVarint(M.length);
+	let ne = 0, re = 0, q = 0, J = 0, Y = /* @__PURE__ */ new Map(), X = (e) => {
+		if (e + 2 >= M.length) return;
+		let t = `${B[e]}:${B[e + 1]}:${B[e + 2]}`, n = Y.get(t);
+		n ? (n.push(e), n.length > y && n.shift()) : (n = [e], Y.set(t, n));
+	}, Z = 0;
+	for (; Z < M.length;) {
 		let e = 0, t = 0, n = 0;
-		if (Q + b <= A.length) {
-			let r = `${z[Q]}:${z[Q + 1]}:${z[Q + 2]}`, i = X.get(r);
+		if (Z + b <= M.length) {
+			let r = `${B[Z]}:${B[Z + 1]}:${B[Z + 2]}`, i = Y.get(r);
 			if (i) for (let r = i.length - 1; r >= 0; r--) {
-				let a = i[r], o = Q - a;
+				let a = i[r], o = Z - a;
 				if (o <= 0 || o > v) continue;
-				let s = 0, c = 0, l = Math.min(A.length - Q, G.MAX_SEQ_LEN);
-				for (; s < l && z[a + s] === z[Q + s];) c += B[Q + s], s++;
+				let s = 0, c = 0, l = Math.min(M.length - Z, K.MAX_SEQ_LEN);
+				for (; s < l && B[a + s] === B[Z + s];) c += V[Z + s], s++;
 				if (s >= b) {
-					let r = 1 + w(o) + w(s), i = c - r;
+					let r = 1 + T(o) + T(s), i = c - r;
 					i > n && (n = i, e = s, t = o);
 				}
 			}
 		}
 		if (n > 0 && e >= b) {
-			V.writeByte(g), V.writeVarint(t), V.writeVarint(e), q++, J += e;
-			let n = Math.min(Q + e, Q + 64);
-			for (let e = Q; e < n; e++) Z(e);
-			Q += e;
+			H.writeByte(g), H.writeVarint(t), H.writeVarint(e), re++, q += e;
+			let n = Math.min(Z + e, Z + 64);
+			for (let e = Z; e < n; e++) X(e);
+			Z += e;
 			continue;
 		}
-		let r = A[Q], i = F.get(r);
+		let r = M[Z], i = I.get(r);
 		if (i !== void 0) {
-			if (i <= f) V.writeByte(i);
+			if (i <= f) H.writeByte(i);
 			else if (i <= p) {
 				let e = i - 128;
-				V.writeByte(128 | e >> 8 & 63), V.writeByte(e & 255);
-			} else V.writeByte(_), V.writeVarint(i);
-			K++;
+				H.writeByte(128 | e >> 8 & 63), H.writeByte(e & 255);
+			} else H.writeByte(_), H.writeVarint(i);
+			ne++;
 		} else {
-			let e = M.get(r).bytes;
-			e.length >= 1 && e.length <= m ? V.writeByte(192 | e.length - 1) : (V.writeByte(h), V.writeVarint(e.length)), V.writeBytes(e), Y++;
+			let e = N.get(r).bytes;
+			e.length >= 1 && e.length <= m ? H.writeByte(192 | e.length - 1) : (H.writeByte(h), H.writeVarint(e.length)), H.writeBytes(e), J++;
 		}
-		Z(Q), Q++;
+		X(Z), Z++;
 	}
-	let re = V.length - ne;
-	V.writeBytes(r);
-	let ie = V.toUint8Array();
+	let ie = H.length - te;
+	H.writeBytes(r);
+	let ae = H.toUint8Array();
 	return {
-		bytes: ie,
+		bytes: ae,
 		stats: {
 			mode: c,
 			version: 2,
 			originalBytes: e.length,
-			compressedBytes: ie.length,
-			headerBytes: H,
-			dictionaryBytes: U,
-			streamBytes: re,
+			compressedBytes: ae.length,
+			headerBytes: U,
+			dictionaryBytes: W,
+			streamBytes: ie,
 			checksumBytes: 32,
-			totalTokens: A.length,
-			dictionaryCount: P.length,
-			dictRefCount: K,
-			seqRefCount: q,
-			seqTokensCovered: J,
-			literalCount: Y,
-			topEntries: I.slice(0, 40),
+			totalTokens: M.length,
+			dictionaryCount: F.length,
+			dictRefCount: ne,
+			seqRefCount: re,
+			seqTokensCovered: q,
+			literalCount: J,
+			topEntries: L.slice(0, 40),
 			timeMs: performance.now() - t
 		}
 	};
 }
-function N(e) {
+function P(e) {
 	let t = performance.now();
-	if (!A(e)) throw new i("INVALID_MAGIC", "Formato inválido: cabeçalho CLD1 não encontrado.");
+	if (!M(e)) throw new i("INVALID_MAGIC", "Formato inválido: cabeçalho CLD1 não encontrado.");
 	let n = e[4];
 	if (n !== o && n !== s) throw new i("UNSUPPORTED_VERSION", `Versão não suportada: ${n}.`);
 	let r = n === s ? 2 : 1, a = null, c = e;
@@ -502,16 +502,16 @@ function N(e) {
 	}
 	let m = (e) => {
 		if (!a) return !1;
-		let t = W(e), n = 0;
+		let t = G(e), n = 0;
 		for (let e = 0; e < 32; e++) n |= t[e] ^ a[e];
 		if (n !== 0) throw new i("CHECKSUM_MISMATCH", "Checksum SHA-256 embutido não corresponde ao conteúdo descomprimido.");
 		return !0;
-	}, v = new ee(c);
+	}, v = new w(c);
 	v.readSlice(4), v.readByte();
 	let y = v.readByte();
 	if (y !== l && y !== u && y !== d) throw new i("INVALID_MODE", `Modo de compressão inválido: 0x${y.toString(16).padStart(2, "0")}.`);
 	let b = v.readVarint();
-	if (b > G.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `Tamanho declarado (${b} bytes) excede o limite máximo permitido (${G.MAX_DECODED_BYTES} bytes).`);
+	if (b > K.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `Tamanho declarado (${b} bytes) excede o limite máximo permitido (${K.MAX_DECODED_BYTES} bytes).`);
 	if (y === l) {
 		if (b !== v.remaining) throw new i(b > v.remaining ? "TRUNCATED_INPUT" : "TRAILING_BYTES", "Tamanho declarado em modo bruto não corresponde ao restante do arquivo.");
 		let e = v.readSlice(b).slice();
@@ -529,87 +529,87 @@ function N(e) {
 		};
 	}
 	let x = y === u ? "json" : "text", S = v.readVarint();
-	if (S > G.MAX_DICT_ENTRIES) throw new i("DICT_LIMIT_EXCEEDED", `Quantidade de entradas no dicionário (${S}) excede o limite máximo permitido (${G.MAX_DICT_ENTRIES}).`);
+	if (S > K.MAX_DICT_ENTRIES) throw new i("DICT_LIMIT_EXCEEDED", `Quantidade de entradas no dicionário (${S}) excede o limite máximo permitido (${K.MAX_DICT_ENTRIES}).`);
 	if (S > v.remaining) throw new i("TRUNCATED_INPUT", "Dicionário truncado: número de entradas excede os bytes disponíveis.");
 	let C = Array(S);
 	for (let e = 0; e < S; e++) {
 		let t = v.readVarint();
-		if (t === 0 || t > G.MAX_TOKEN_BYTES) throw new i("INVALID_DICT_ENTRY", `Tamanho de entrada do dicionário fora dos limites permitidos (${t} bytes).`);
+		if (t === 0 || t > K.MAX_TOKEN_BYTES) throw new i("INVALID_DICT_ENTRY", `Tamanho de entrada do dicionário fora dos limites permitidos (${t} bytes).`);
 		C[e] = v.readSlice(t);
 	}
-	let w = v.readVarint();
-	if (w > G.MAX_TOTAL_TOKENS) throw new i("TOKEN_LIMIT_EXCEEDED", `Quantidade de tokens declarada (${w}) excede o limite máximo permitido (${G.MAX_TOTAL_TOKENS}).`);
-	if (w > b) throw new i("INVALID_TOKEN_COUNT", "Quantidade de tokens declarada é inconsistente com o tamanho original esperado.");
-	let T = [], E = 0, D = 0, te = 0, O = 0;
-	for (; T.length < w;) {
+	let T = v.readVarint();
+	if (T > K.MAX_TOTAL_TOKENS) throw new i("TOKEN_LIMIT_EXCEEDED", `Quantidade de tokens declarada (${T}) excede o limite máximo permitido (${K.MAX_TOTAL_TOKENS}).`);
+	if (T > b) throw new i("INVALID_TOKEN_COUNT", "Quantidade de tokens declarada é inconsistente com o tamanho original esperado.");
+	let E = [], D = 0, O = 0, k = 0, A = 0;
+	for (; E.length < T;) {
 		let e = v.readByte();
 		if (e <= f) {
 			if (e >= C.length) throw new i("INVALID_DICT_REF", `Referência de dicionário inválida: ${e}.`);
 			let t = C[e];
-			if (E + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
-			T.push(t), E += t.length, D++;
+			if (D + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
+			E.push(t), D += t.length, O++;
 		} else if (e <= 191) {
 			let t = v.readByte(), n = 128 + ((e & 63) << 8 | t);
 			if (n >= C.length) throw new i("INVALID_DICT_REF", `Referência estendida inválida: ${n}.`);
 			let r = C[n];
-			if (E + r.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
-			T.push(r), E += r.length, D++;
+			if (D + r.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
+			E.push(r), D += r.length, O++;
 		} else if (e <= 223) {
 			let t = (e & 31) + 1;
-			if (E + t > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
+			if (D + t > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
 			let n = v.readSlice(t);
-			T.push(n), E += n.length, O++;
+			E.push(n), D += n.length, A++;
 		} else if (e === h) {
 			let e = v.readVarint();
-			if (e === 0 || e > G.MAX_TOKEN_BYTES) throw new i("INVALID_LITERAL_LEN", `Tamanho de literal longo fora dos limites permitidos (${e} bytes).`);
-			if (E + e > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
+			if (e === 0 || e > K.MAX_TOKEN_BYTES) throw new i("INVALID_LITERAL_LEN", `Tamanho de literal longo fora dos limites permitidos (${e} bytes).`);
+			if (D + e > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
 			let t = v.readSlice(e);
-			T.push(t), E += t.length, O++;
+			E.push(t), D += t.length, A++;
 		} else if (e === g) {
 			let e = v.readVarint(), t = v.readVarint();
-			if (e === 0 || e > T.length || e > G.MAX_SEQ_WINDOW) throw new i("INVALID_SEQUENCE_REF", `Distância de referência de sequência inválida: ${e}.`);
-			if (t === 0 || t > G.MAX_SEQ_LEN) throw new i("INVALID_SEQUENCE_LEN", `Comprimento de referência de sequência fora dos limites permitidos: ${t}.`);
-			if (T.length + t > w) throw new i("TOKEN_LIMIT_EXCEEDED", "Referência de sequência excede a quantidade total de tokens declarada.");
-			let n = T.length - e;
+			if (e === 0 || e > E.length || e > K.MAX_SEQ_WINDOW) throw new i("INVALID_SEQUENCE_REF", `Distância de referência de sequência inválida: ${e}.`);
+			if (t === 0 || t > K.MAX_SEQ_LEN) throw new i("INVALID_SEQUENCE_LEN", `Comprimento de referência de sequência fora dos limites permitidos: ${t}.`);
+			if (E.length + t > T) throw new i("TOKEN_LIMIT_EXCEEDED", "Referência de sequência excede a quantidade total de tokens declarada.");
+			let n = E.length - e;
 			for (let e = 0; e < t; e++) {
-				let t = T[n + e];
+				let t = E[n + e];
 				if (!t) throw new i("INVALID_SEQUENCE_REF", "Índice fora dos limites na cópia de sequência.");
-				if (E + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado durante cópia de sequência.");
-				T.push(t), E += t.length;
+				if (D + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado durante cópia de sequência.");
+				E.push(t), D += t.length;
 			}
-			te++;
+			k++;
 		} else if (e === _) {
 			let e = v.readVarint();
 			if (e <= p || e >= C.length) throw new i("INVALID_DICT_REF", `Referência grande inválida: ${e}.`);
 			let t = C[e];
-			if (E + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
-			T.push(t), E += t.length, D++;
+			if (D + t.length > b) throw new i("OUTPUT_LIMIT_EXCEEDED", "Saída descomprimida excede o tamanho declarado.");
+			E.push(t), D += t.length, O++;
 		} else throw new i("UNKNOWN_OPCODE", `Opcode desconhecido: 0x${e.toString(16)}.`);
 	}
 	if (v.remaining !== 0) throw new i("TRAILING_BYTES", "Bytes excedentes inesperados ao final do arquivo.");
-	if (E !== b) throw new i("LENGTH_MISMATCH", `Tamanho descomprimido (${E} bytes) diverge do tamanho declarado (${b} bytes).`);
-	let k = new Uint8Array(E), j = 0;
-	for (let e = 0; e < T.length; e++) {
-		let t = T[e];
-		k.set(t, j), j += t.length;
+	if (D !== b) throw new i("LENGTH_MISMATCH", `Tamanho descomprimido (${D} bytes) diverge do tamanho declarado (${b} bytes).`);
+	let j = new Uint8Array(D), ee = 0;
+	for (let e = 0; e < E.length; e++) {
+		let t = E[e];
+		j.set(t, ee), ee += t.length;
 	}
 	return {
-		bytes: k,
+		bytes: j,
 		mode: x,
 		version: r,
-		checksumVerified: m(k),
+		checksumVerified: m(j),
 		dictionaryCount: S,
-		dictRefCount: D,
-		seqRefCount: te,
-		literalCount: O,
+		dictRefCount: O,
+		seqRefCount: k,
+		literalCount: A,
 		timeMs: performance.now() - t
 	};
 }
 // src/core/gzip.ts
-function P() {
+function F() {
 	return typeof CompressionStream < "u" && typeof DecompressionStream < "u";
 }
-async function F(e, t = G.MAX_DECODED_BYTES) {
+async function I(e, t = K.MAX_DECODED_BYTES) {
 	let n = e.getReader(), r = [], a = 0;
 	try {
 		for (;;) {
@@ -632,7 +632,7 @@ async function F(e, t = G.MAX_DECODED_BYTES) {
 	for (let e = 0; e < r.length; e++) o.set(r[e], s), s += r[e].byteLength;
 	return o;
 }
-async function I(e, t, n) {
+async function L(e, t, n) {
 	let r = new Uint8Array(e.byteLength);
 	r.set(e);
 	let i = t.writable.getWriter(), a = null, o = !1, s = i.write(r).then(() => i.close()).catch((e) => {
@@ -641,7 +641,7 @@ async function I(e, t, n) {
 		i.releaseLock();
 	}), c;
 	try {
-		c = await F(t.readable, n);
+		c = await I(t.readable, n);
 	} catch (e) {
 		try {
 			await i.abort(e);
@@ -651,24 +651,24 @@ async function I(e, t, n) {
 	if (await s, o) throw a;
 	return c;
 }
-async function L(e, t = G.MAX_DECODED_BYTES) {
+async function R(e, t = K.MAX_DECODED_BYTES) {
 	if (e.byteLength > t) throw new i("STREAM_LIMIT_EXCEEDED", `Entrada gzip excedeu o limite máximo permitido (${t} bytes).`);
 	let n = performance.now();
 	return {
-		bytes: await I(e, new CompressionStream("gzip"), t),
+		bytes: await L(e, new CompressionStream("gzip"), t),
 		timeMs: performance.now() - n
 	};
 }
-async function R(e, t = G.MAX_DECODED_BYTES) {
+async function z(e, t = K.MAX_DECODED_BYTES) {
 	if (e.byteLength > t) throw new i("STREAM_LIMIT_EXCEEDED", `Entrada gzip excedeu o limite máximo permitido (${t} bytes).`);
 	let n = performance.now();
 	return {
-		bytes: await I(e, new DecompressionStream("gzip"), t),
+		bytes: await L(e, new DecompressionStream("gzip"), t),
 		timeMs: performance.now() - n
 	};
 }
 // src/core/hash.ts
-async function z(e) {
+async function B(e) {
 	if (typeof globalThis.crypto?.subtle?.digest != "function") throw new i("CRYPTO_UNAVAILABLE", "Web Crypto API (crypto.subtle.digest) não está disponível neste ambiente.");
 	let t = new Uint8Array(e.byteLength);
 	t.set(e);
@@ -676,12 +676,12 @@ async function z(e) {
 	for (let e = 0; e < r.length; e++) a += r[e].toString(16).padStart(2, "0");
 	return a;
 }
-function B(e, t) {
+function V(e, t) {
 	if (e.length !== t.length) return !1;
 	for (let n = 0; n < e.length; n++) if (e[n] !== t[n]) return !1;
 	return !0;
 }
-function V(e, t) {
+function H(e, t) {
 	if (t !== void 0 && e.length > t) return {
 		bytes: e.length,
 		exceeded: !0
@@ -708,50 +708,90 @@ function V(e, t) {
 	};
 }
 // src/core/cld1v3.ts
-var H = new Uint8Array([
+var U = new Uint8Array([
 	67,
 	76,
 	68,
 	49
-]), t = 3, n = 1, r = 1, ne = 2, K = 0, q = 20, J = 32, Y = 52, X = G.MAX_DECODED_BYTES + 1048576, Z = Object.freeze({
+]), t = 3, n = 1, r = 1, te = 2, ne = 0, re = 20, q = 32, J = 52, Y = K.MAX_DECODED_BYTES + 1048576, X = Object.freeze({
 	rapido: 3,
 	forte: 19
-}), Q = "rapido", re = new TextEncoder(), ie = new TextDecoder("utf-8", { fatal: !0 }), ae = null;
-function oe(e) {
-	ae = e;
+}), Z = "rapido", ie = 0, ae = 1, oe = 5, se = new TextEncoder(), ce = new TextDecoder("utf-8", { fatal: !0 }), le = null, Q = /* @__PURE__ */ new Map();
+function ue(e) {
+	le = e;
 }
-function se() {
-	return ae;
+function de() {
+	return le;
 }
-function ce(e) {
-	let t = e ?? ae;
+function et(e) {
+	if (!Number.isInteger(e.id) || e.id <= 0 || e.id > 0xffffffff) throw new i("INVALID_DICT_ID", `ID de dicionário v3 inválido: ${String(e.id)}. Use inteiro entre 1 e 4294967295.`);
+	if (!(e.bytes instanceof Uint8Array) || e.bytes.byteLength === 0) throw new i("MISSING_DICTIONARY", `Bytes do dicionário v3 (dictId=${e.id}) ausentes ou vazios.`);
+	let t = function(e) {
+		let t = "";
+		for (let n = 0; n < e.byteLength; n++) t += e[n].toString(16).padStart(2, "0");
+		return t;
+	}(G(e.bytes));
+	if (e.sha256 && e.sha256.toLowerCase() !== t) throw new i("DICTIONARY_HASH_MISMATCH", `SHA-256 do dicionário dictId=${e.id} diverge do esperado (obtido ${t}).`);
+	Q.set(e.id, {
+		id: e.id,
+		bytes: e.bytes.slice(),
+		sha256: t,
+		nome: e.nome
+	});
+}
+function tt(e) {
+	typeof e == "number" ? Q.delete(e) : Q.clear();
+}
+function nt(e) {
+	return Q.get(e) ?? null;
+}
+function rt() {
+	return Array.from(Q.keys()).sort((e, t) => e - t);
+}
+function it(e, t, n) {
+	if (e === 0) return null;
+	if (t) {
+		if (t.byteLength === 0) throw new i("MISSING_DICTIONARY", `Dicionário explícito vazio para dictId=${e}.`);
+		return t;
+	}
+	if (n && n[e]) {
+		let t = n[e];
+		if (t.byteLength === 0) throw new i("MISSING_DICTIONARY", `Dicionário vazio fornecido em opcoes.dicionarios[${e}].`);
+		return t;
+	}
+	let r = Q.get(e);
+	if (r) return r.bytes;
+	throw new i("MISSING_DICTIONARY", `Dicionário zstd ausente ou desconhecido para dictId=${e}. Carregue e registre o dicionário correspondente antes de descomprimir ou comprimir.`);
+}
+function at(e) {
+	let t = e ?? le;
 	if (!t) throw new i("WASM_UNAVAILABLE", "Motor Rust/WASM (zstd) indisponível para CLD1 v3. Carregue e registre o módulo WASM antes de comprimir ou descomprimir v3 (sem fallback silencioso).");
 	return t;
 }
-function le(e) {
-	if (e.byteLength < H.byteLength) return !1;
-	for (let t = 0; t < H.byteLength; t++) if (e[t] !== H[t]) return !1;
+function ot(e) {
+	if (e.byteLength < U.byteLength) return !1;
+	for (let t = 0; t < U.byteLength; t++) if (e[t] !== U[t]) return !1;
 	return !0;
 }
-function ue(e) {
+function st(e) {
 	if (e.byteLength === 0) return !0;
-	if (e.byteLength >= H.byteLength) return !1;
-	for (let t = 0; t < e.byteLength; t++) if (e[t] !== H[t]) return !1;
+	if (e.byteLength >= U.byteLength) return !1;
+	for (let t = 0; t < e.byteLength; t++) if (e[t] !== U[t]) return !1;
 	return !0;
 }
-function de(e) {
-	return le(e) && e.byteLength >= 5 && e[4] === 3;
+function ct(e) {
+	return ot(e) && e.byteLength >= 5 && e[4] === 3;
 }
-function et(e, t) {
+function lt(e, t) {
 	return (e[t] | e[t + 1] << 8 | e[t + 2] << 16 | e[t + 3] << 24) >>> 0;
 }
-function tt(e, t, n) {
+function ut(e, t, n) {
 	let r = n >>> 0;
 	e[t] = r & 255, e[t + 1] = r >>> 8 & 255, e[t + 2] = r >>> 16 & 255, e[t + 3] = r >>> 24 & 255;
 }
-function nt(e) {
-	if (ue(e)) throw new i("TRUNCATED_INPUT", `Contêiner CLD1 v3 truncado (${e.byteLength} B < mínimo de 52 B).`);
-	if (!le(e)) throw new i("INVALID_MAGIC", "Formato inválido: assinatura mágica CLD1 não encontrada.");
+function dt(e) {
+	if (st(e)) throw new i("TRUNCATED_INPUT", `Contêiner CLD1 v3 truncado (${e.byteLength} B < mínimo de 52 B).`);
+	if (!ot(e)) throw new i("INVALID_MAGIC", "Formato inválido: assinatura mágica CLD1 não encontrada.");
 	if (e.byteLength < 5) throw new i("TRUNCATED_INPUT", "Contêiner CLD1 v3 truncado no cabeçalho.");
 	let t = e[4];
 	if (t !== 3) throw new i("UNSUPPORTED_VERSION", `Versão CLD1 não suportada pelo decoder v3: ${t}.`);
@@ -761,23 +801,21 @@ function nt(e) {
 	let { modo: r, nivelZstd: a } = function(e) {
 		if (e === 1) return {
 			modo: "rapido",
-			nivelZstd: Z.rapido
+			nivelZstd: X.rapido
 		};
 		if (e === 2) return {
 			modo: "forte",
-			nivelZstd: Z.forte
+			nivelZstd: X.forte
 		};
 		throw new i("INVALID_MODE", `Byte de modo v3 inválido: 0x${e.toString(16).padStart(2, "0")}.`);
 	}(e[6]), o = e[7];
 	if (o !== 0) throw new i("INVALID_FLAGS", `Flags reservadas inválidas no cabeçalho CLD1 v3: 0x${o.toString(16).padStart(2, "0")}.`);
-	let s = et(e, 8);
-	if (s > G.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `originalSize (${s} B) excede o limite de ${G.MAX_DECODED_BYTES} B.`);
-	let c = et(e, 12);
+	let s = lt(e, 8);
+	if (s > K.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `originalSize (${s} B) excede o limite de ${K.MAX_DECODED_BYTES} B.`);
+	let c = lt(e, 12);
 	if (c === 0) throw new i("TRUNCATED_INPUT", "Contêiner CLD1 v3 inválido: payloadSize igual a zero.");
-	if (c > X) throw new i("OUTPUT_LIMIT_EXCEEDED", `payloadSize (${c} B) excede o teto permitido de ${X} B.`);
-	let l = et(e, 16);
-	if (l !== 0) throw new i("UNSUPPORTED_DICT_ID", `dictId=${l} não suportado nesta fase (apenas 0 = sem dicionário é aceito).`);
-	let u = 20 + c + 32;
+	if (c > Y) throw new i("OUTPUT_LIMIT_EXCEEDED", `payloadSize (${c} B) excede o teto permitido de ${Y} B.`);
+	let l = lt(e, 16), u = 20 + c + 32;
 	if (e.byteLength < u) throw new i("TRUNCATED_INPUT", `Contêiner CLD1 v3 truncado (${e.byteLength} B < esperado ${u} B).`);
 	if (e.byteLength > u) throw new i("TRAILING_BYTES", `Bytes excedentes detectados no contêiner CLD1 v3 (${e.byteLength} B > esperado ${u} B).`);
 	return {
@@ -792,59 +830,67 @@ function nt(e) {
 		expectedChecksum: e.subarray(20 + c, u)
 	};
 }
-function rt(e, t = {}) {
-	if (e.byteLength > G.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `Entrada (${e.byteLength} B) excede o limite de ${G.MAX_DECODED_BYTES} B.`);
+function en(e, t = {}) {
+	if (e.byteLength > K.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `Entrada (${e.byteLength} B) excede o limite de ${K.MAX_DECODED_BYTES} B.`);
 	let n = t.modo ?? "rapido", { modoByte: r, nivelZstd: a } = function(e) {
 		if (e === "rapido") return {
 			modoByte: 1,
-			nivelZstd: Z.rapido
+			nivelZstd: X.rapido
 		};
 		if (e === "forte") return {
 			modoByte: 2,
-			nivelZstd: Z.forte
+			nivelZstd: X.forte
 		};
 		throw new i("INVALID_MODE", `Modo v3 inválido: "${String(e)}". Use "rapido" (nível 3) ou "forte" (nível 19).`);
-	}(n), o = ce(t.motor), s = performance.now(), c;
+	}(n), o = t.dictId ?? 0;
+	if (!Number.isInteger(o) || o < 0 || o > 0xffffffff) throw new i("INVALID_DICT_ID", `dictId inválido: ${String(o)}. Use 0 (sem dicionário) ou inteiro entre 1 e 4294967295.`);
+	let s = it(o, t.dicionario), c = at(t.motor), l = performance.now(), u;
 	try {
-		c = o.compress(e, a);
+		if (o !== 0 && s) {
+			if (typeof c.compressWithDict != "function") throw new i("UNSUPPORTED_DICT_ID", `O motor zstd carregado não suporta compressão com dicionário (dictId=${o}).`);
+			u = c.compressWithDict(e, a, s);
+		} else u = c.compress(e, a);
 	} catch (e) {
 		throw e instanceof i ? e : new i("ZSTD_ENCODE_ERROR", e instanceof Error ? e.message : "Falha ao comprimir com motor zstd WASM.");
 	}
-	if (c.byteLength === 0) throw new i("ZSTD_ENCODE_ERROR", "Motor zstd devolveu payload vazio.");
-	if (c.byteLength > X) throw new i("OUTPUT_LIMIT_EXCEEDED", `Payload comprimido (${c.byteLength} B) excede o teto de ${X} B.`);
-	let l = W(e), u = 20 + c.byteLength + 32, d = new Uint8Array(u);
-	return d.set(H, 0), d[4] = 3, d[5] = 1, d[6] = r, d[7] = 0, tt(d, 8, e.byteLength), tt(d, 12, c.byteLength), tt(d, 16, 0), d.set(c, 20), d.set(l, 20 + c.byteLength), {
-		bytes: d,
+	if (u.byteLength === 0) throw new i("ZSTD_ENCODE_ERROR", "Motor zstd devolveu payload vazio.");
+	if (u.byteLength > Y) throw new i("OUTPUT_LIMIT_EXCEEDED", `Payload comprimido (${u.byteLength} B) excede o teto de ${Y} B.`);
+	let d = G(e), f = 20 + u.byteLength + 32, p = new Uint8Array(f);
+	return p.set(U, 0), p[4] = 3, p[5] = 1, p[6] = r, p[7] = 0, ut(p, 8, e.byteLength), ut(p, 12, u.byteLength), ut(p, 16, o), p.set(u, 20), p.set(d, 20 + u.byteLength), {
+		bytes: p,
 		version: 3,
 		codec: "zstd",
 		modo: n,
 		nivelZstd: a,
-		dictId: 0,
+		dictId: o,
 		originalBytes: e.byteLength,
-		payloadBytes: c.byteLength,
+		payloadBytes: u.byteLength,
 		headerBytes: 20,
 		footerBytes: 32,
 		overheadBytes: 52,
-		timeMs: performance.now() - s
+		timeMs: performance.now() - l
 	};
 }
 function $(e, t = {}) {
-	let n = performance.now(), r = nt(e), a = ce(t.motor), o;
+	let n = performance.now(), r = dt(e), a = it(r.dictId, t.dicionario, t.dicionarios), o = at(t.motor), s;
 	try {
-		o = a.decompress(r.payload);
+		if (r.dictId !== 0 && a) {
+			if (typeof o.decompressWithDict != "function") throw new i("UNSUPPORTED_DICT_ID", `O motor zstd carregado não suporta descompressão com dicionário (dictId=${r.dictId}).`);
+			s = o.decompressWithDict(r.payload, a);
+		} else s = o.decompress(r.payload);
 	} catch (e) {
 		throw e instanceof i ? e : new i("ZSTD_DECODE_ERROR", e instanceof Error ? e.message : "Falha ao descomprimir payload zstd WASM.");
 	}
-	if (o.byteLength > G.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `Saída descomprimida (${o.byteLength} B) excede o limite de ${G.MAX_DECODED_BYTES} B.`);
-	if (o.byteLength !== r.originalSize) throw new i("LENGTH_MISMATCH", `Tamanho restaurado (${o.byteLength} B) diverge do originalSize declarado (${r.originalSize} B).`);
+	if (s.byteLength > K.MAX_DECODED_BYTES) throw new i("OUTPUT_LIMIT_EXCEEDED", `Saída descomprimida (${s.byteLength} B) excede o limite de ${K.MAX_DECODED_BYTES} B.`);
+	if (s.byteLength !== r.originalSize) throw new i("LENGTH_MISMATCH", `Tamanho restaurado (${s.byteLength} B) diverge do originalSize declarado (${r.originalSize} B).`);
 	if (!function(e, t) {
 		if (e.byteLength !== 32 || t.byteLength !== 32) return !1;
 		let n = 0;
 		for (let r = 0; r < 32; r++) n |= e[r] ^ t[r];
 		return n === 0;
-	}(W(o), r.expectedChecksum)) throw new i("CHECKSUM_MISMATCH", "Checksum SHA-256 embutido no rodapé CLD1 v3 não confere com os bytes restaurados.");
+	}(G(s), r.expectedChecksum)) throw new i("CHECKSUM_MISMATCH", "Checksum SHA-256 embutido no rodapé CLD1 v3 não confere com os bytes restaurados.");
 	return {
-		bytes: o,
+		bytes: s,
 		version: 3,
 		codec: r.codec,
 		modo: r.modo,
@@ -856,16 +902,19 @@ function $(e, t = {}) {
 		timeMs: performance.now() - n
 	};
 }
-async function it(e, t = {}) {
+async function tn(e, t = {}) {
 	let n = function(e) {
 		if (typeof e == "string") {
-			if (V(e, G.MAX_DECODED_BYTES).exceeded) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada excede o limite máximo permitido de ${G.MAX_DECODED_BYTES} bytes em UTF-8.`);
-			return re.encode(e);
+			if (H(e, K.MAX_DECODED_BYTES).exceeded) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada excede o limite máximo permitido de ${K.MAX_DECODED_BYTES} bytes em UTF-8.`);
+			return se.encode(e);
 		}
-		if (e.byteLength > G.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada (${e.byteLength} B) excede o limite de ${G.MAX_DECODED_BYTES} B.`);
+		if (e.byteLength > K.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada (${e.byteLength} B) excede o limite de ${K.MAX_DECODED_BYTES} B.`);
 		return e;
-	}(e), r = rt(n, t), a = $(r.bytes, { motor: t.motor }), [o, s] = await Promise.all([z(n), z(a.bytes)]);
-	if (o !== s || !B(n, a.bytes)) throw new i("ROUND_TRIP_MISMATCH", "Falha na verificação round-trip bit a bit do contêiner CLD1 v3.");
+	}(e), r = en(n, t), a = $(r.bytes, {
+		motor: t.motor,
+		dicionario: t.dicionario
+	}), [o, s] = await Promise.all([B(n), B(a.bytes)]);
+	if (o !== s || !V(n, a.bytes)) throw new i("ROUND_TRIP_MISMATCH", "Falha na verificação round-trip bit a bit do contêiner CLD1 v3.");
 	let c = n.byteLength === 0 ? 0 : n.byteLength / r.bytes.byteLength, l = n.byteLength === 0 ? 0 : (n.byteLength - r.bytes.byteLength) / n.byteLength * 100;
 	return {
 		bytes: r.bytes,
@@ -877,7 +926,7 @@ async function it(e, t = {}) {
 		codec: "zstd",
 		modo: r.modo,
 		nivelZstd: r.nivelZstd,
-		dictId: 0,
+		dictId: r.dictId,
 		overheadBytes: 52,
 		checksumVerificado: !0,
 		sha256: o,
@@ -887,10 +936,10 @@ async function it(e, t = {}) {
 		tempoDescompressaoMs: a.timeMs
 	};
 }
-async function at(e, t = {}) {
-	let n = $(e, t), r = await z(n.bytes), i = null;
+async function nn(e, t = {}) {
+	let n = $(e, t), r = await B(n.bytes), i = null;
 	try {
-		i = ie.decode(n.bytes);
+		i = ce.decode(n.bytes);
 	} catch {
 		i = null;
 	}
@@ -909,9 +958,9 @@ async function at(e, t = {}) {
 		tempoDescompressaoMs: n.timeMs
 	};
 }
-async function ot(e, t = {}) {
+async function rn(e, t = {}) {
 	let n = performance.now();
-	if (ue(e)) return {
+	if (st(e)) return {
 		valido: !1,
 		estruturaValida: !1,
 		checksumVerificado: !1,
@@ -921,7 +970,7 @@ async function ot(e, t = {}) {
 		codigoErro: "TRUNCATED_INPUT",
 		erro: `Contêiner CLD1 v3 truncado (${e.byteLength} B < mínimo de 52 B).`
 	};
-	if (!le(e)) return {
+	if (!ot(e)) return {
 		valido: !1,
 		estruturaValida: !1,
 		checksumVerificado: !1,
@@ -933,8 +982,8 @@ async function ot(e, t = {}) {
 	};
 	let r = e.byteLength >= 5 ? e[4] : void 0, a = {};
 	try {
-		a = nt(e);
-		let r = $(e, t), i = await z(r.bytes);
+		a = dt(e);
+		let r = $(e, t), i = await B(r.bytes);
 		return {
 			valido: !0,
 			estruturaValida: !0,
@@ -972,36 +1021,36 @@ async function ot(e, t = {}) {
 	}
 }
 // src/core/index.ts
-var st = new TextEncoder(), ct = new TextDecoder("utf-8", { fatal: !0 });
-function lt(e, t) {
+var an = new TextEncoder(), on = new TextDecoder("utf-8", { fatal: !0 });
+function sn(e, t) {
 	return e === 0 || t === 0 ? 0 : e / t;
 }
-function ut(e, t) {
+function cn(e, t) {
 	return e === 0 ? 0 : (e - t) / e * 100;
 }
-async function dt(e, t = {}) {
+async function ln(e, t = {}) {
 	let n = function(e) {
 		if (typeof e == "string") {
-			if (V(e, G.MAX_DECODED_BYTES).exceeded) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada excede o limite máximo permitido de ${G.MAX_DECODED_BYTES} bytes em UTF-8.`);
-			return st.encode(e);
+			if (H(e, K.MAX_DECODED_BYTES).exceeded) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada excede o limite máximo permitido de ${K.MAX_DECODED_BYTES} bytes em UTF-8.`);
+			return an.encode(e);
 		}
-		if (e.byteLength > G.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada (${e.byteLength} bytes) excede o limite máximo permitido de ${G.MAX_DECODED_BYTES} bytes.`);
+		if (e.byteLength > K.MAX_DECODED_BYTES) throw new i("INPUT_LIMIT_EXCEEDED", `A entrada (${e.byteLength} bytes) excede o limite máximo permitido de ${K.MAX_DECODED_BYTES} bytes.`);
 		return e;
-	}(e), r = M(n), a = N(r.bytes), [o, s] = await Promise.all([z(n), z(a.bytes)]), c = o === s && B(n, a.bytes), l;
+	}(e), r = N(n), a = P(r.bytes), [o, s] = await Promise.all([B(n), B(a.bytes)]), c = o === s && V(n, a.bytes), l;
 	if (!c) throw new i("ROUND_TRIP_MISMATCH", "Falha na verificação round-trip bit a bit após compressão: os bytes restaurados divergiram da entrada original.");
 	if (t.compararGzip) {
-		if (!P()) l = {
+		if (!F()) l = {
 			suportado: !1,
 			erro: "Este ambiente não disponibiliza CompressionStream/DecompressionStream."
 		};
 		else try {
-			let e = await L(n), t = await R(e.bytes), r = await z(t.bytes);
-			l = r === o && B(n, t.bytes) ? {
+			let e = await R(n), t = await z(e.bytes), r = await B(t.bytes);
+			l = r === o && V(n, t.bytes) ? {
 				suportado: !0,
 				bytes: e.bytes,
 				tamanhoComprimido: e.bytes.byteLength,
-				taxa: lt(n.byteLength, e.bytes.byteLength),
-				economiaPercentual: ut(n.byteLength, e.bytes.byteLength),
+				taxa: sn(n.byteLength, e.bytes.byteLength),
+				economiaPercentual: cn(n.byteLength, e.bytes.byteLength),
 				tempoCompressaoMs: e.timeMs,
 				tempoDescompressaoMs: t.timeMs,
 				sha256Restaurado: r,
@@ -1021,8 +1070,8 @@ async function dt(e, t = {}) {
 		bytes: r.bytes,
 		tamanhoOriginal: n.byteLength,
 		tamanhoComprimido: r.bytes.byteLength,
-		taxa: lt(n.byteLength, r.bytes.byteLength),
-		economiaPercentual: ut(n.byteLength, r.bytes.byteLength),
+		taxa: sn(n.byteLength, r.bytes.byteLength),
+		economiaPercentual: cn(n.byteLength, r.bytes.byteLength),
 		modo: r.stats.mode,
 		versao: a.version,
 		checksumVerificado: a.checksumVerified,
@@ -1035,10 +1084,10 @@ async function dt(e, t = {}) {
 		gzip: l
 	};
 }
-async function en(e) {
-	let t = N(e), n = await z(t.bytes), r = null;
+async function un(e) {
+	let t = P(e), n = await B(t.bytes), r = null;
 	try {
-		r = ct.decode(t.bytes);
+		r = on.decode(t.bytes);
 	} catch {
 		r = null;
 	}
@@ -1058,9 +1107,9 @@ async function en(e) {
 		literais: t.literalCount
 	};
 }
-async function tn(e) {
+async function dn(e) {
 	let t = performance.now();
-	if (!A(e)) return {
+	if (!M(e)) return {
 		valido: !1,
 		estruturaValida: !1,
 		checksumVerificado: !1,
@@ -1072,7 +1121,7 @@ async function tn(e) {
 	};
 	let n = e.byteLength >= 5 ? e[4] : void 0, r = n === 1 || n === 2 ? n : void 0;
 	try {
-		let n = N(e), r = await z(n.bytes);
+		let n = P(e), r = await B(n.bytes);
 		return {
 			valido: n.version !== 2 || n.checksumVerified,
 			estruturaValida: !0,
@@ -1099,4 +1148,4 @@ async function tn(e) {
 		};
 	}
 }
-export { e as CLD1_CHECKSUM_BYTES, n as CLD1_V3_CODEC_ZSTD, K as CLD1_V3_FLAGS_NONE, J as CLD1_V3_FOOTER_BYTES, q as CLD1_V3_HEADER_BYTES, X as CLD1_V3_MAX_PAYLOAD_BYTES, ne as CLD1_V3_MODO_FORTE, Q as CLD1_V3_MODO_PADRAO, r as CLD1_V3_MODO_RAPIDO, Z as CLD1_V3_NIVEIS, Y as CLD1_V3_OVERHEAD_BYTES, t as CLD1_V3_VERSION, G as CODEC_LIMITS, i as CodecSecurityError, B as bytesEqual, L as compressGzip, dt as comprimir, it as comprimirV3, N as decodeLossless, $ as decodeV3Container, R as decompressGzip, en as descomprimir, at as descomprimirV3, M as encodeLossless, rt as encodeV3Container, A as isCljsonFormat, de as isCljsonV3Format, V as measureUtf8Bytes, se as obterMotorZstdV3, F as readAllStreamBytes, oe as registrarMotorZstdV3, z as sha256Hex, P as supportsGzipStream, tn as verificar, ot as verificarV3 };
+export { e as CLD1_CHECKSUM_BYTES, n as CLD1_V3_CODEC_ZSTD, ae as CLD1_V3_DICIONARIO_NICHO_ID, ie as CLD1_V3_DICT_ID_SEM_DICIONARIO, ne as CLD1_V3_FLAGS_NONE, q as CLD1_V3_FOOTER_BYTES, oe as CLD1_V3_GANHO_MINIMO_PADRAO_PCT, re as CLD1_V3_HEADER_BYTES, Y as CLD1_V3_MAX_PAYLOAD_BYTES, te as CLD1_V3_MODO_FORTE, Z as CLD1_V3_MODO_PADRAO, r as CLD1_V3_MODO_RAPIDO, X as CLD1_V3_NIVEIS, J as CLD1_V3_OVERHEAD_BYTES, t as CLD1_V3_VERSION, K as CODEC_LIMITS, i as CodecSecurityError, V as bytesEqual, R as compressGzip, ln as comprimir, tn as comprimirV3, P as decodeLossless, $ as decodeV3Container, z as decompressGzip, un as descomprimir, nn as descomprimirV3, N as encodeLossless, en as encodeV3Container, M as isCljsonFormat, ct as isCljsonV3Format, rt as listarDicionariosZstdV3, H as measureUtf8Bytes, nt as obterDicionarioZstdV3, de as obterMotorZstdV3, I as readAllStreamBytes, et as registrarDicionarioZstdV3, ue as registrarMotorZstdV3, tt as removerDicionarioZstdV3, B as sha256Hex, F as supportsGzipStream, dn as verificar, rn as verificarV3 };

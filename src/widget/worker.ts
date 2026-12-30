@@ -33,12 +33,16 @@ import type {
 interface WasmBindgenModule {
   comprimir: (bytes: Uint8Array, nivel: number) => Uint8Array;
   descomprimir: (bytes: Uint8Array) => Uint8Array;
+  comprimirComDicionario?: (bytes: Uint8Array, nivel: number, dict: Uint8Array) => Uint8Array;
+  descomprimirComDicionario?: (bytes: Uint8Array, dict: Uint8Array) => Uint8Array;
 }
 
 interface WasmBindgenEsmExports {
   default?: (input?: { module_or_path: WebAssembly.Module } | WebAssembly.Module) => Promise<unknown>;
   comprimir?: (bytes: Uint8Array, nivel: number) => Uint8Array;
   descomprimir?: (bytes: Uint8Array) => Uint8Array;
+  comprimir_com_dicionario?: (bytes: Uint8Array, nivel: number, dict: Uint8Array) => Uint8Array;
+  descomprimir_com_dicionario?: (bytes: Uint8Array, dict: Uint8Array) => Uint8Array;
 }
 
 const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
@@ -209,6 +213,18 @@ async function ensureWasmEngine(config?: WasmWorkerConfig): Promise<ZstdEngine> 
     bindings = {
       comprimir: (b, n) => mod.comprimir!(b, n),
       descomprimir: (b) => mod.descomprimir!(b),
+      ...(typeof mod.comprimir_com_dicionario === 'function'
+        ? {
+            comprimirComDicionario: (b: Uint8Array, n: number, d: Uint8Array) =>
+              mod.comprimir_com_dicionario!(b, n, d),
+          }
+        : {}),
+      ...(typeof mod.descomprimir_com_dicionario === 'function'
+        ? {
+            descomprimirComDicionario: (b: Uint8Array, d: Uint8Array) =>
+              mod.descomprimir_com_dicionario!(b, d),
+          }
+        : {}),
     };
   } catch (err) {
     if (isWasmCspError(err)) {
@@ -226,6 +242,18 @@ async function ensureWasmEngine(config?: WasmWorkerConfig): Promise<ZstdEngine> 
   const engine: ZstdEngine = {
     compress: (bytes, nivel) => bindings!.comprimir(bytes, nivel),
     decompress: (bytes) => bindings!.descomprimir(bytes),
+    ...(bindings!.comprimirComDicionario
+      ? {
+          compressWithDict: (bytes: Uint8Array, nivel: number, dict: Uint8Array) =>
+            bindings!.comprimirComDicionario!(bytes, nivel, dict),
+        }
+      : {}),
+    ...(bindings!.descomprimirComDicionario
+      ? {
+          decompressWithDict: (bytes: Uint8Array, dict: Uint8Array) =>
+            bindings!.descomprimirComDicionario!(bytes, dict),
+        }
+      : {}),
   };
   cachedWasmKey = cacheKey;
   cachedWasmEngine = engine;

@@ -265,8 +265,11 @@ export type {
 
 export {
   CLD1_V3_CODEC_ZSTD,
+  CLD1_V3_DICIONARIO_NICHO_ID,
+  CLD1_V3_DICT_ID_SEM_DICIONARIO,
   CLD1_V3_FLAGS_NONE,
   CLD1_V3_FOOTER_BYTES,
+  CLD1_V3_GANHO_MINIMO_PADRAO_PCT,
   CLD1_V3_HEADER_BYTES,
   CLD1_V3_MAX_PAYLOAD_BYTES,
   CLD1_V3_MODO_FORTE,
@@ -280,13 +283,18 @@ export {
   descomprimirV3,
   encodeV3Container,
   isCljsonV3Format,
+  listarDicionariosZstdV3,
+  obterDicionarioZstdV3,
   obterMotorZstdV3,
+  registrarDicionarioZstdV3,
   registrarMotorZstdV3,
+  removerDicionarioZstdV3,
   verificarV3,
 } from './cld1v3';
 export type {
   CodecV3Nome,
   DecodeV3Result,
+  DicionarioZstdV3,
   EncodeV3Result,
   ModoV3,
   OpcoesCompressaoV3,

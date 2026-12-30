@@ -88,15 +88,17 @@ Corpora sintéticos determinísticos (seed `20261228`, `Node v22.24.0`, `linux 4
 
 Resultados completos de `CLD1 v2`, `gzip-6/9` e `zstd` nativo em [`docs/benchmark.md`](docs/benchmark.md). Números da Fase 0 Rust/WASM (`zstd-1/3/19` em `.wasm`) em [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md).
 
-## Tamanhos medidos dos artefatos (pós-F2-01)
+## Tamanhos medidos dos artefatos (Fase 3 — antes dos binários `wasm/` pendentes)
 
-- **`dist-embed/compressor-widget.js`**: `315.388 B` (`308,00 KB` | gzip: `93.643 B` / `91,45 KB`), Worker embutido: `37.610 chars`.
-- **`dist-lib/`**: `index.js` `36.804 B` (gzip `10.402 B`), `index.cjs` `29.544 B`, `react.js` `91.008 B`, `embed.js` `112.188 B`, `styles.css` `17.951 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
-- **Artefato irmão `.wasm`** (`crates/motor-poc/pkg-web/motor_poc_bg.wasm`): `719.654 B` cru (medido externamente na Fase 0; build `pkg-web/` com `wasm-opt = false` e target `web`/ESM pendente neste ambiente sem Rust/clang).
+- **`dist-embed/compressor-widget.js`**: `316.933 B` (`309,50 KB` | gzip: `94.021 B` / `91,82 KB`), Worker embutido: `39.145 chars`.
+- **`dist-lib/`**: `index.js` `39.295 B` (gzip `11.085 B`), `index.cjs` `31.731 B`, `react.js` `92.553 B`, `embed.js` `113.733 B`, `styles.css` `17.951 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
+- **Tarball (`npm pack --dry-run`, com `wasm/manifest.json` apenas):** `231.406 B` compactado / `836.689 B` descompactado (`37` arquivos).
+- **Artefatos binários em `wasm/`:** `.wasm` (`719.654 B` cru na Fase 0), `motor_poc.js` (target `web`/ESM) e `niche-v1.dict` (`≤ 32 KiB`) **pendentes de build/treino** neste ambiente sem Rust/clang/zstd — veja [`docs/dicionario-e-artefatos.md`](docs/dicionario-e-artefatos.md).
 
 ## Documentação detalhada
 
 - [Formato binário `CLD1` (`.cljson`) — v1, v2 e v3](docs/formato-cld1.md) — cabeçalho, dicionário, opcodes, rodapé SHA-256, especificação byte a byte do v3 e compatibilidade.
+- [Dicionário de nicho e artefatos binários (`wasm/`)](docs/dicionario-e-artefatos.md) — `dictId = 1`, critério de 5%, distribuição no tarball npm, `check:wasm`, `T-19`/`T-20`/`T-21` e comandos de geração/medição.
 - [Fase 0 — PoC Rust + WASM (zstd)](docs/fase0-rust-wasm.md) — crate, números auditados, `.wasm` e correções F0-01/F0-02/F0-03.
 - [Benchmark completo (reproduzível)](docs/benchmark.md) — ambiente, corpora sintéticos, SHA-256, `gzip-9`, `zstd`, tempos e leitura honesta.
 - [Segurança, privacidade e CSP](docs/seguranca.md) — limites do codec, `wasm-unsafe-eval`, `worker-src 'self' blob:`, nota do `npm run dev` (I-01) e `metadata.json` (I-02).

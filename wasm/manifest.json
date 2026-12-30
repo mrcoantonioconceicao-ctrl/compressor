@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "status": "pending-build",
+  "target": "web",
+  "dictId": 1,
+  "dictDefaultEnabled": false,
+  "dictCriterionGainPct": 5,
+  "note": "Artefatos binários reais não puderam ser compilados/treinados neste contêiner (sem rustc/cargo/wasm-pack/clang/zstd). Execute: npm run build:wasm && npm run train:dict && npm run sync:wasm",
+  "files": {
+    "motor_poc_bg.wasm": {
+      "bytes": null,
+      "sha256": null,
+      "source": "crates/motor-poc/pkg-web/motor_poc_bg.wasm"
+    },
+    "motor_poc.js": {
+      "bytes": null,
+      "sha256": null,
+      "source": "crates/motor-poc/pkg-web/motor_poc.js"
+    },
+    "niche-v1.dict": {
+      "bytes": null,
+      "sha256": null,
+      "source": "scripts/train-dict.mjs (seed CORPUS_SEED ^ 0xD1C7)"
+    }
+  }
+}

@@ -21,16 +21,35 @@ export declare const CLD1_V3_NIVEIS: Readonly<Record<ModoV3, 3 | 19>>;
  * é explícito para arquivo frio quando taxa máxima supera latência.
  */
 export declare const CLD1_V3_MODO_PADRAO: ModoV3;
+export declare const CLD1_V3_DICT_ID_SEM_DICIONARIO = 0;
+export declare const CLD1_V3_DICIONARIO_NICHO_ID = 1;
+export declare const CLD1_V3_GANHO_MINIMO_PADRAO_PCT = 5;
 export interface ZstdEngine {
     compress(bytes: Uint8Array, nivel: number): Uint8Array;
     decompress(bytes: Uint8Array): Uint8Array;
+    compressWithDict?(bytes: Uint8Array, nivel: number, dict: Uint8Array): Uint8Array;
+    decompressWithDict?(bytes: Uint8Array, dict: Uint8Array): Uint8Array;
+}
+export interface DicionarioZstdV3 {
+    id: number;
+    bytes: Uint8Array;
+    sha256?: string;
+    nome?: string;
 }
 export interface OpcoesCompressaoV3 {
     modo?: ModoV3;
     motor?: ZstdEngine;
+    /** ID numérico do dicionário (0 ou omitido = sem dicionário). */
+    dictId?: number;
+    /** Dicionário zstd explícito (usado junto com `dictId > 0`). */
+    dicionario?: Uint8Array;
 }
 export interface OpcoesDescompressaoV3 {
     motor?: ZstdEngine;
+    /** Dicionário zstd explícito para decodificar arquivo com `dictId > 0`. */
+    dicionario?: Uint8Array;
+    /** Mapa opcional `dictId -> bytes` usado antes do registro global. */
+    dicionarios?: Readonly<Record<number, Uint8Array>>;
 }
 export interface EncodeV3Result {
     bytes: Uint8Array;
@@ -38,7 +57,7 @@ export interface EncodeV3Result {
     codec: CodecV3Nome;
     modo: ModoV3;
     nivelZstd: 3 | 19;
-    dictId: 0;
+    dictId: number;
     originalBytes: number;
     payloadBytes: number;
     headerBytes: number;
@@ -68,7 +87,7 @@ export interface ResultadoCompressaoV3 {
     codec: CodecV3Nome;
     modo: ModoV3;
     nivelZstd: 3 | 19;
-    dictId: 0;
+    dictId: number;
     overheadBytes: number;
     checksumVerificado: true;
     sha256: string;
@@ -115,6 +134,15 @@ export interface ResultadoVerificacaoV3 {
  */
 export declare function registrarMotorZstdV3(motor: ZstdEngine | null): void;
 export declare function obterMotorZstdV3(): ZstdEngine | null;
+/**
+ * Registra um dicionário zstd identificado por `id` (> 0).
+ * Se `sha256` for fornecido, valida imediatamente de forma síncrona (FIPS 180-4)
+ * e rejeita qualquer divergência com `CodecSecurityError('DICTIONARY_HASH_MISMATCH')`.
+ */
+export declare function registrarDicionarioZstdV3(dict: DicionarioZstdV3): void;
+export declare function removerDicionarioZstdV3(id?: number): void;
+export declare function obterDicionarioZstdV3(id: number): DicionarioZstdV3 | null;
+export declare function listarDicionariosZstdV3(): number[];
 export declare function isCljsonV3Format(bytes: Uint8Array): boolean;
 /**
  * Codifica bytes originais no contêiner CLD1 v3 (síncrono), usando o motor zstd WASM fornecido/registrado.
@@ -122,7 +150,8 @@ export declare function isCljsonV3Format(bytes: Uint8Array): boolean;
 export declare function encodeV3Container(originalBytes: Uint8Array, opcoes?: OpcoesCompressaoV3): EncodeV3Result;
 /**
  * Decodifica e valida integralmente um contêiner CLD1 v3 (síncrono).
- * Sempre verifica cabeçalho, limites anti-bomba, tamanho exato e SHA-256 do rodapé.
+ * Sempre verifica cabeçalho, dicionário exigido (se `dictId > 0`), limites anti-bomba,
+ * tamanho exato e SHA-256 do rodapé.
  */
 export declare function decodeV3Container(bytes: Uint8Array, opcoes?: OpcoesDescompressaoV3): DecodeV3Result;
 /**

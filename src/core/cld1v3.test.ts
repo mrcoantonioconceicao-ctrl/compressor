@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   CLD1_V3_CODEC_ZSTD,
+  CLD1_V3_DICIONARIO_NICHO_ID,
+  CLD1_V3_DICT_ID_SEM_DICIONARIO,
   CLD1_V3_FOOTER_BYTES,
   CLD1_V3_HEADER_BYTES,
   CLD1_V3_MODO_FORTE,
@@ -21,7 +23,11 @@ import {
   encodeLossless,
   encodeV3Container,
   isCljsonV3Format,
+  listarDicionariosZstdV3,
+  registrarDicionarioZstdV3,
   registrarMotorZstdV3,
+  removerDicionarioZstdV3,
+  sha256Hex,
   verificar,
   verificarV3,
   type ZstdEngine,
@@ -115,6 +121,7 @@ async function expectAsyncSecurityError(
 describe('Contêiner CLD1 v3 (layout, limites e API de dois modos)', () => {
   afterEach(() => {
     registrarMotorZstdV3(null);
+    removerDicionarioZstdV3();
   });
 
   test('overhead fixo é 52 B (20 B cabeçalho + 32 B rodapé SHA-256) e layout byte a byte confere', async () => {
@@ -213,10 +220,10 @@ describe('Contêiner CLD1 v3 (layout, limites e API de dois modos)', () => {
     hugeOrig[11] = (huge >>> 24) & 0xff;
     expectSecurityError(() => decodeV3Container(hugeOrig, { motor: stub }), 'OUTPUT_LIMIT_EXCEEDED');
 
-    // dictId != 0 (reservado para Fase 3)
+    // dictId != 0 sem dicionário registrado → MISSING_DICTIONARY tipado
     const badDict = v3.slice();
     badDict[16] = 0x01;
-    expectSecurityError(() => decodeV3Container(badDict, { motor: stub }), 'UNSUPPORTED_DICT_ID');
+    expectSecurityError(() => decodeV3Container(badDict, { motor: stub }), 'MISSING_DICTIONARY');
 
     // Flip no rodapé SHA-256
     const badFooter = v3.slice();
@@ -344,5 +351,113 @@ describe('Contêiner CLD1 v3 (layout, limites e API de dois modos)', () => {
     expectSecurityError(() => decodeLossless(v3), 'UNSUPPORTED_VERSION');
     // E encodeLossless continua emitindo v2 inalterado
     expect(encodeLossless(encoder.encode('ok')).bytes[4]).toBe(2);
+  });
+
+  test('T-20: dictId desconhecido/ausente é rejeitado com erro tipado e arquivo sem dicionário decodifica como antes', async () => {
+    // Stub reversível APENAS para validar contrato de cabeçalho/registro (NÃO é zstd real).
+    const baseStub = createContainerStubEngine();
+    const dictStub: ZstdEngine = {
+      compress: (b, n) => baseStub.compress(b, n),
+      decompress: (p) => baseStub.decompress(p),
+      compressWithDict: (b, _n, dict) => {
+        const out = new Uint8Array(b.byteLength + 2);
+        out[0] = 0xd1;
+        out[1] = dict[0] ^ 0x5a;
+        out.set(b, 2);
+        return out;
+      },
+      decompressWithDict: (p, dict) => {
+        if (p.byteLength < 2 || p[0] !== 0xd1 || p[1] !== (dict[0] ^ 0x5a)) {
+          throw new Error('dicionário incorreto para payload');
+        }
+        return p.subarray(2).slice();
+      },
+    };
+
+    const sample = encoder.encode('{"orgao":"MINISTERIO DA FAZENDA","status":"ativo"}');
+    const fakeDictBytes = new Uint8Array([0x21, 0x42, 0x63, 0x84]);
+    const fakeDictSha = await sha256Hex(fakeDictBytes);
+
+    // 1. Codificar com dictId > 0 sem dicionário registrado falha com MISSING_DICTIONARY
+    await expectAsyncSecurityError(
+      () =>
+        comprimirV3(sample, {
+          modo: 'rapido',
+          motor: dictStub,
+          dictId: CLD1_V3_DICIONARIO_NICHO_ID,
+        }),
+      'MISSING_DICTIONARY'
+    );
+
+    // 2. Registrar dicionário com SHA-256 adulterado falha com DICTIONARY_HASH_MISMATCH
+    expectSecurityError(
+      () =>
+        registrarDicionarioZstdV3({
+          id: CLD1_V3_DICIONARIO_NICHO_ID,
+          bytes: fakeDictBytes,
+          sha256: '0'.repeat(64),
+        }),
+      'DICTIONARY_HASH_MISMATCH'
+    );
+    expect(listarDicionariosZstdV3()).toEqual([]);
+
+    // 3. Registrar dicionário válido e codificar com dictId=1 grava dictId no cabeçalho (bytes 16..19)
+    registrarDicionarioZstdV3({
+      id: CLD1_V3_DICIONARIO_NICHO_ID,
+      bytes: fakeDictBytes,
+      sha256: fakeDictSha,
+      nome: 'stub-teste',
+    });
+    expect(listarDicionariosZstdV3()).toEqual([CLD1_V3_DICIONARIO_NICHO_ID]);
+
+    const encWithDict = await comprimirV3(sample, {
+      modo: 'rapido',
+      motor: dictStub,
+      dictId: CLD1_V3_DICIONARIO_NICHO_ID,
+    });
+    expect(encWithDict.dictId).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(encWithDict.bytes[16]).toBe(1);
+    expect(encWithDict.bytes[17]).toBe(0);
+    expect(encWithDict.bytes[18]).toBe(0);
+    expect(encWithDict.bytes[19]).toBe(0);
+
+    // 4. Remover dicionário → descomprimirV3 e verificarV3 rejeitam com MISSING_DICTIONARY citando o dictId
+    removerDicionarioZstdV3(CLD1_V3_DICIONARIO_NICHO_ID);
+    await expectAsyncSecurityError(
+      () => descomprimirV3(encWithDict.bytes, { motor: dictStub }),
+      'MISSING_DICTIONARY'
+    );
+    const verMissing = await verificarV3(encWithDict.bytes, { motor: dictStub });
+    expect(verMissing.valido).toBe(false);
+    expect(verMissing.codigoErro).toBe('MISSING_DICTIONARY');
+    expect(verMissing.dictId).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(verMissing.erro).toContain('dictId=1');
+
+    // 5. dictId desconhecido (99) também falha com MISSING_DICTIONARY
+    const unknownDict = encWithDict.bytes.slice();
+    unknownDict[16] = 99;
+    expectSecurityError(() => decodeV3Container(unknownDict, { motor: dictStub }), 'MISSING_DICTIONARY');
+
+    // 6. Motor sem suporte a dicionário falha explicitamente com UNSUPPORTED_DICT_ID
+    registrarDicionarioZstdV3({
+      id: CLD1_V3_DICIONARIO_NICHO_ID,
+      bytes: fakeDictBytes,
+    });
+    expectSecurityError(
+      () => decodeV3Container(encWithDict.bytes, { motor: baseStub }),
+      'UNSUPPORTED_DICT_ID'
+    );
+
+    // 7. Arquivo sem dicionário (dictId=0) continua decodificando exatamente como antes
+    const encNoDict = await comprimirV3(sample, {
+      modo: 'forte',
+      motor: baseStub,
+      dictId: CLD1_V3_DICT_ID_SEM_DICIONARIO,
+    });
+    expect(encNoDict.dictId).toBe(0);
+    removerDicionarioZstdV3();
+    const decNoDict = await descomprimirV3(encNoDict.bytes, { motor: baseStub });
+    expect(decNoDict.dictId).toBe(0);
+    expect(bytesEqual(decNoDict.bytes, sample)).toBe(true);
   });
 });
