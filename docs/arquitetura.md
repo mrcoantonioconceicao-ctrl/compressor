@@ -149,10 +149,10 @@ export function MinhaPagina() {
 
 Gere o bundle único com `npm run build:embed` — saída em **`dist-embed/compressor-widget.js`**:
 
-- **Tamanho medido do bundle único:** `316.933 bytes` (**309,50 KB** | gzip: `94.021 bytes` / **91,82 KB**).
-- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `web` / ESM via `import()` dinâmico em module Worker) + `wasm/niche-v1.dict` (`id = 1`, `≤ 32 KiB`), carregados exclusivamente na mesma origem dentro do Web Worker.
+- **Tamanho medido do bundle único:** `322.279 bytes` (**314,73 KB** | gzip: `95.416 bytes` / **93,18 KB**).
+- **Artefato irmão opcional para v3 (Rust/WASM):** `wasm/motor_poc_bg.wasm` (`719.654 B` cru medidos externamente na Fase 0, antes de `wasm-opt`; não embutido em base64 para não adicionar ~959 KB ao JS) + `wasm/motor_poc.js` (target `web` / ESM via `import()` dinâmico em module Worker) + `wasm/niche-v1.dict` (`id = 1`, `≤ 32 KiB`, corte automático `≤ 64 KiB`), carregados exclusivamente na mesma origem dentro do Web Worker.
 - **Global único:** expõe somente `window.CompressorWidget` (nenhum global secundário).
-- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`39.145 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
+- **Zero dependências externas em runtime:** React, CSS isolado (injetado dentro do Shadow DOM) e o Web Worker (`41.690 chars`) estão embutidos no próprio arquivo. Nenhuma requisição externa, telemetria ou storage é executada.
 
 ```html
 <div id="compressor"></div>
@@ -184,13 +184,13 @@ O pacote `compressor-lossless` está pronto para build e empacotamento local (`n
 
 | Subpath | Arquivo | Tamanho | Gzip | Observação |
 | --- | --- | --- | --- | --- |
-| `compressor-lossless` | `dist-lib/index.js` | `39.295 B` (38,37 KB) | `11.085 B` (10,83 KB) | Núcleo puro ESM (v1/v2 + API v3 + dicionários, zero React/DOM/CSS) |
-| `compressor-lossless` | `dist-lib/index.cjs` | `31.731 B` (30,99 KB) | `9.913 B` (9,68 KB) | Núcleo puro CJS (v1/v2 + API v3 + dicionários, zero React/DOM/CSS) |
-| `compressor-lossless/react` | `dist-lib/react.js` | `92.553 B` (90,38 KB) | `24.327 B` (23,76 KB) | `react`/`react-dom` como `peerDependencies`, `modoPadrao`/`wasmUrl`/`wasmGlueUrl` |
-| `compressor-lossless/react` | `dist-lib/react.cjs` | `80.165 B` (78,29 KB) | `22.426 B` (21,90 KB) | Versão CJS |
-| `compressor-lossless/embed` | `dist-lib/embed.js` | `113.733 B` (111,07 KB) | `28.789 B` (28,11 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
-| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `99.924 B` (97,58 KB) | `26.664 B` (26,04 KB) | Versão CJS |
-| `compressor-lossless/styles.css` | `dist-lib/styles.css` | `17.951 B` (17,53 KB) | `3.510 B` (3,43 KB) | CSS explícito (`.clw-*`) para consumidores React |
+| `compressor-lossless` | `dist-lib/index.js` | `39.883 B` (38,95 KB) | `11.299 B` (11,03 KB) | Núcleo puro ESM (v1/v2 + API v3 + corte 64 KiB, zero React/DOM/CSS) |
+| `compressor-lossless` | `dist-lib/index.cjs` | `32.231 B` (31,48 KB) | `10.097 B` (9,86 KB) | Núcleo puro CJS (v1/v2 + API v3 + corte 64 KiB, zero React/DOM/CSS) |
+| `compressor-lossless/react` | `dist-lib/react.js` | `97.880 B` (95,59 KB) | `25.643 B` (25,04 KB) | `react`/`react-dom` como `peerDependencies`, `modoPadrao`/`dicionarioPadrao`/`wasmUrl`/`wasmGlueUrl`/`dictUrl` |
+| `compressor-lossless/react` | `dist-lib/react.cjs` | `84.765 B` (82,78 KB) | `23.692 B` (23,14 KB) | Versão CJS |
+| `compressor-lossless/embed` | `dist-lib/embed.js` | `119.909 B` (117,10 KB) | `30.235 B` (29,53 KB) | Shadow DOM + Worker embutido; seguro para import em Node/SSR |
+| `compressor-lossless/embed` | `dist-lib/embed.cjs` | `105.318 B` (102,85 KB) | `28.020 B` (27,36 KB) | Versão CJS |
+| `compressor-lossless/styles.css` | `dist-lib/styles.css` | `18.634 B` (18,20 KB) | `3.580 B` (3,50 KB) | CSS explícito (`.clw-*`) para consumidores React |
 
 Todos os subpaths JS acompanham declarações TypeScript `.d.ts` (ESM) e `.d.cts` (CJS) sem imports de `.css` nem `any` vazando.
 

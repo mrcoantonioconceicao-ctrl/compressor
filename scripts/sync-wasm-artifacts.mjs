@@ -49,7 +49,9 @@ function main() {
     status: 'ready',
     target: 'web',
     dictId: 1,
-    dictDefaultEnabled: Boolean(prevManifest.dictDefaultEnabled ?? false),
+    dictDefaultEnabled: prevManifest.dictDefaultEnabled ?? 'auto-cutoff',
+    dictPolicy: prevManifest.dictPolicy ?? 'auto-cutoff',
+    dictCutoffBytes: prevManifest.dictCutoffBytes ?? 65536,
     dictCriterionGainPct: 5,
     files: {
       'motor_poc_bg.wasm': {

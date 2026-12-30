@@ -5,8 +5,10 @@ export interface MountOptions {
     limiteBytes?: number;
     mostrarGzip?: boolean;
     modoPadrao?: 'v3-rapido' | 'v3-forte' | 'cld1-v2';
+    dicionarioPadrao?: 'auto' | 'ligado' | 'desligado';
     wasmUrl?: string;
     wasmGlueUrl?: string;
+    dictUrl?: string;
     onResultado?: (resultado: ResultadoWidget) => void;
     className?: string;
 }

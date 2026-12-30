@@ -48,10 +48,15 @@ export interface WidgetCopy {
   avisoModoRaw: string;
   notaChecksumV1: string;
   notaChecksumV2: string;
-  notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number) => string;
+  notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number, dictId?: number) => string;
   motorLabel: string;
   motorOpcoes: Record<MotorCodecWidget, string>;
   motorHints: Record<MotorCodecWidget, string>;
+  dictLabel: string;
+  dictOpcoes: Record<'auto' | 'ligado' | 'desligado', string>;
+  dictHints: Record<'auto' | 'ligado' | 'desligado', string>;
+  v3DictIdLabel: string;
+  v3DictSemUso: string;
   formatoBadgeV3Rapido: string;
   formatoBadgeV3Forte: string;
   formatoBadgeCld1V2: string;
@@ -159,8 +164,8 @@ const PT_BR: WidgetCopy = {
     'CLD1 v1 (legado): sem checksum embutido — compare o SHA-256 acima com o original salvo para comprovar integridade.',
   notaChecksumV2:
     'CLD1 v2: checksum SHA-256 de 32 bytes embutido e verificado (+32 B no arquivo).',
-  notaChecksumV3: (modo, nivel) =>
-    `CLD1 v3 (${modo === 'forte' ? 'forte' : 'rápido'}, zstd-${nivel}): cabeçalho 20 B + rodapé SHA-256 de 32 B embutido e verificado (+52 B fixos).`,
+  notaChecksumV3: (modo, nivel, dictId) =>
+    `CLD1 v3 (${modo === 'forte' ? 'forte' : 'rápido'}, zstd-${nivel}): cabeçalho 20 B + rodapé SHA-256 de 32 B embutido e verificado (+52 B fixos · ${dictId && dictId > 0 ? `dictId=${dictId}` : 'sem dicionário'}).`,
   motorLabel: 'Motor e modo de compressão',
   motorOpcoes: {
     'v3-rapido': 'v3 rápido (zstd-3)',
@@ -172,6 +177,19 @@ const PT_BR: WidgetCopy = {
     'v3-forte': 'Arquivo frio via Rust/WASM: maior taxa de compressão, porém bem mais lento.',
     'cld1-v2': 'TypeScript puro sem WASM: dicionário inspecionável, funciona mesmo se a CSP bloquear WebAssembly.',
   },
+  dictLabel: 'Dicionário de nicho (dictId = 1)',
+  dictOpcoes: {
+    auto: 'Automático (≤ 64 KiB)',
+    ligado: 'Forçar com dicionário',
+    desligado: 'Sem dicionário (dictId = 0)',
+  },
+  dictHints: {
+    auto: 'Padrão: aplica o dicionário em entradas ≤ 64 KiB (quando servido) e desliga acima do corte.',
+    ligado: 'Força dictId = 1 em qualquer tamanho; falha se niche-v1.dict não estiver disponível.',
+    desligado: 'Grava dictId = 0 mesmo em arquivos pequenos.',
+  },
+  v3DictIdLabel: 'Dicionário (dictId)',
+  v3DictSemUso: '0 (nenhum)',
   formatoBadgeV3Rapido: 'v3 rápido (zstd-3)',
   formatoBadgeV3Forte: 'v3 forte (zstd-19)',
   formatoBadgeCld1V2: 'CLD1 v2 (inspecionável)',
@@ -286,8 +304,8 @@ const EN: WidgetCopy = {
     'CLD1 v1 (legacy): no embedded checksum — compare the SHA-256 above with the saved original to verify integrity.',
   notaChecksumV2:
     'CLD1 v2: embedded 32-byte SHA-256 checksum verified (+32 B overhead).',
-  notaChecksumV3: (modo, nivel) =>
-    `CLD1 v3 (${modo === 'forte' ? 'strong' : 'fast'}, zstd-${nivel}): 20 B header + embedded 32-byte SHA-256 footer verified (+52 B fixed overhead).`,
+  notaChecksumV3: (modo, nivel, dictId) =>
+    `CLD1 v3 (${modo === 'forte' ? 'strong' : 'fast'}, zstd-${nivel}): 20 B header + embedded 32-byte SHA-256 footer verified (+52 B fixed overhead · ${dictId && dictId > 0 ? `dictId=${dictId}` : 'no dictionary'}).`,
   motorLabel: 'Compression engine and mode',
   motorOpcoes: {
     'v3-rapido': 'v3 fast (zstd-3)',
@@ -299,6 +317,19 @@ const EN: WidgetCopy = {
     'v3-forte': 'Cold archive via Rust/WASM: highest compression ratio, noticeably slower.',
     'cld1-v2': 'Pure TypeScript without WASM: inspectable dictionary, works even if CSP blocks WebAssembly.',
   },
+  dictLabel: 'Niche dictionary (dictId = 1)',
+  dictOpcoes: {
+    auto: 'Auto (≤ 64 KiB)',
+    ligado: 'Force dictionary',
+    desligado: 'No dictionary (dictId = 0)',
+  },
+  dictHints: {
+    auto: 'Default: applies the dictionary for inputs ≤ 64 KiB (when served) and disables it above the cutoff.',
+    ligado: 'Forces dictId = 1 at any size; fails if niche-v1.dict is unavailable.',
+    desligado: 'Writes dictId = 0 even for small inputs.',
+  },
+  v3DictIdLabel: 'Dictionary (dictId)',
+  v3DictSemUso: '0 (none)',
   formatoBadgeV3Rapido: 'v3 fast (zstd-3)',
   formatoBadgeV3Forte: 'v3 strong (zstd-19)',
   formatoBadgeCld1V2: 'CLD1 v2 (inspectable)',

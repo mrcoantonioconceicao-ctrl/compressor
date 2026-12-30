@@ -16,8 +16,10 @@ export interface MountOptions {
   limiteBytes?: number;
   mostrarGzip?: boolean;
   modoPadrao?: 'v3-rapido' | 'v3-forte' | 'cld1-v2';
+  dicionarioPadrao?: 'auto' | 'ligado' | 'desligado';
   wasmUrl?: string;
   wasmGlueUrl?: string;
+  dictUrl?: string;
   onResultado?: (resultado: ResultadoWidget) => void;
   className?: string;
 }
@@ -48,12 +50,13 @@ const EMBED_SCRIPT_BASE_URL: string | null = (() => {
   return null;
 })();
 
-function resolveDefaultWasmUrls(): { wasmUrl?: string; wasmGlueUrl?: string } {
+function resolveDefaultWasmUrls(): { wasmUrl?: string; wasmGlueUrl?: string; dictUrl?: string } {
   if (!EMBED_SCRIPT_BASE_URL) return {};
   try {
     return {
       wasmUrl: new URL('wasm/motor_poc_bg.wasm', EMBED_SCRIPT_BASE_URL).href,
       wasmGlueUrl: new URL('wasm/motor_poc.js', EMBED_SCRIPT_BASE_URL).href,
+      dictUrl: new URL('wasm/niche-v1.dict', EMBED_SCRIPT_BASE_URL).href,
     };
   } catch {
     return {};
@@ -137,8 +140,10 @@ export function mount(
         limiteBytes: opcoes.limiteBytes ?? DEFAULT_LIMITE_BYTES,
         mostrarGzip: opcoes.mostrarGzip ?? true,
         modoPadrao: opcoes.modoPadrao,
+        dicionarioPadrao: opcoes.dicionarioPadrao,
         wasmUrl: opcoes.wasmUrl ?? defaultWasmUrls.wasmUrl,
         wasmGlueUrl: opcoes.wasmGlueUrl ?? defaultWasmUrls.wasmGlueUrl,
+        dictUrl: opcoes.dictUrl ?? defaultWasmUrls.dictUrl,
         className: opcoes.className,
         onResultado: notifyResultado,
       })

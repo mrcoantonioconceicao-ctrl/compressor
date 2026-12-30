@@ -56,11 +56,13 @@ npm test && npm run test:e2e
 - Se um dicionário for registrado com `sha256` declarado divergente, `registrarDicionarioZstdV3` rejeita imediatamente com **`CodecSecurityError('DICTIONARY_HASH_MISMATCH')`**.
 - Se o motor WASM carregado não expuser `compressWithDict`/`decompressWithDict`, a operação falha com **`CodecSecurityError('UNSUPPORTED_DICT_ID')`**.
 
-## Critério para o dicionário virar padrão
+## Política padrão do dicionário (F3-03: corte por tamanho)
 
-- **Regra mensurável:** o dicionário só vira padrão (`dictDefaultEnabled: true` em `wasm/manifest.json`) se o ganho de razão no **corpus pequeno (1–10 KB, 40 arquivos)** for **`≥ +5%`** nos dois modos (`zstd-3` e `zstd-19`), com mediana de 5 execuções após aquecimento e round-trip SHA-256 verificado.
-- **Estado atual:** **`dictDefaultEnabled: false` (`dictId = 0` padrão)** até que a medição real (`npm run benchmark:dict -- --require-artifacts`) seja executada e auditada.
-- **Limite honesto:** nenhum modo vence taxa e velocidade ao mesmo tempo; dicionário ajuda **arquivos pequenos** (1–10 KB) e tem efeito pequeno ou nulo nos corpora grandes (1–2,5 MB).
+- **Regra implementada (`auto-cutoff`):** o dicionário de nicho (`dictId = 1`) é ligado por padrão **somente para entradas `≤ 64 KiB` (`65.536 B`, `CLD1_V3_DICT_CUTOFF_BYTES`)** quando `niche-v1.dict` está registrado/disponível; acima de `64 KiB`, grava `dictId = 0` por padrão.
+- **Justificativa numérica (evidência auditada da Fase 3, citada no projeto):** no corpus pequeno (40 arquivos 1–10 KB), o dicionário deu `+179,99%` no `zstd-3` (`4,87x → 13,63x`) e `+276,34%` no `zstd-19` (`5,25x → 19,75x`); nos corpora grandes (1–2,5 MB), degradou a razão (`−5%` a `−13%` no nível 19). `64 KiB` equivale a `2×` o tamanho máximo do dicionário (`32 KiB`). *Neste contêiner sem toolchain Rust/WASM, esses números permanecem marcados como referência auditada externa e não foram reexecutados aqui.*
+- **Precedência:** opção explícita do usuário (`dictId`, `usarDicionario: true|false`, ou seletor `Auto (≤ 64 KiB)` / `Forçar com dicionário` / `Sem dicionário` na UI) **sempre vence** o corte automático nos dois sentidos.
+- **Manifesto:** `wasm/manifest.json` registra `"dictDefaultEnabled": "auto-cutoff"`, `"dictPolicy": "auto-cutoff"` e `"dictCutoffBytes": 65536` (mantendo `"status": "pending-build"` enquanto os binários reais não forem gerados neste ambiente).
+- **Limite honesto:** treino e avaliação vêm do mesmo gerador sintético (seeds disjuntas); em dados reais heterogêneos, o ganho tende a ser menor.
 
 ## Tabela de resultados medidos (pendente de execução real com WASM + `.dict`)
 

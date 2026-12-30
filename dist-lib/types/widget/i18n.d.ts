@@ -47,10 +47,15 @@ export interface WidgetCopy {
     avisoModoRaw: string;
     notaChecksumV1: string;
     notaChecksumV2: string;
-    notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number) => string;
+    notaChecksumV3: (modo: 'rapido' | 'forte', nivel: number, dictId?: number) => string;
     motorLabel: string;
     motorOpcoes: Record<MotorCodecWidget, string>;
     motorHints: Record<MotorCodecWidget, string>;
+    dictLabel: string;
+    dictOpcoes: Record<'auto' | 'ligado' | 'desligado', string>;
+    dictHints: Record<'auto' | 'ligado' | 'desligado', string>;
+    v3DictIdLabel: string;
+    v3DictSemUso: string;
     formatoBadgeV3Rapido: string;
     formatoBadgeV3Forte: string;
     formatoBadgeCld1V2: string;

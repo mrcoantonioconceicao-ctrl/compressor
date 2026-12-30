@@ -882,6 +882,43 @@
   line-height: 1.4;
 }
 
+.clw-dict-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-top: 4px;
+}
+
+.clw-dict-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--clw-text-secondary);
+}
+
+.clw-dict-select {
+  appearance: auto;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--clw-border-strong);
+  border-radius: var(--clw-radius-sm);
+  background: var(--clw-surface);
+  color: var(--clw-text);
+  font-family: var(--clw-font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.clw-dict-select:focus-visible {
+  outline: 2px solid var(--clw-primary);
+  outline-offset: 2px;
+}
+
+.clw-dict-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .clw-banner-actions {
   margin-top: 10px;
   display: flex;

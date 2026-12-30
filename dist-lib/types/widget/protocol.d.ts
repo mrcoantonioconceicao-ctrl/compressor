@@ -11,6 +11,14 @@ export type IdiomaWidget = 'pt-BR' | 'en';
  */
 export type MotorCodecWidget = 'v3-rapido' | 'v3-forte' | 'cld1-v2';
 export declare const DEFAULT_MOTOR_WIDGET: MotorCodecWidget;
+/**
+ * Política de dicionário de nicho (`dictId = 1`) no widget:
+ * - `'auto'`: padrão — usa dicionário apenas para entradas ≤ 64 KiB (`CLD1_V3_DICT_CUTOFF_BYTES`) quando disponível.
+ * - `'ligado'`: força uso do dicionário (falha explicitamente com `MISSING_DICTIONARY` se ausente).
+ * - `'desligado'`: força `dictId = 0` mesmo em arquivos pequenos.
+ */
+export type ModoDicionarioWidget = 'auto' | 'ligado' | 'desligado';
+export declare const DEFAULT_DICT_MODE_WIDGET: ModoDicionarioWidget;
 export type WorkerProgressPhase = 'iniciando' | 'carregando-wasm' | 'comprimindo' | 'descomprimindo' | 'verificando' | 'gzip';
 export type WorkerErrorCode = 'WORKER_INDISPONIVEL' | 'OPERACAO_CANCELADA' | 'WORKER_ERRO' | 'LIMITE_EXCEDIDO' | 'WASM_UNAVAILABLE' | 'WASM_CSP_BLOCKED' | string;
 export interface WasmWorkerConfig {
@@ -18,6 +26,8 @@ export interface WasmWorkerConfig {
     wasmUrl?: string;
     /** URL mesma-origem do glue JS ESM `motor_poc.js` (target `web`). */
     wasmGlueUrl?: string;
+    /** URL mesma-origem opcional do dicionário de nicho `niche-v1.dict` (`dictId = 1`). */
+    dictUrl?: string;
     /** Origem da página hospedeira (para validar mesma-origem dentro de Blob URL Workers). */
     hostOrigin?: string;
 }
@@ -27,6 +37,7 @@ export type WorkerRequest = {
     buffer: ArrayBuffer;
     compararGzip: boolean;
     motor?: MotorCodecWidget;
+    dictMode?: ModoDicionarioWidget;
     wasmConfig?: WasmWorkerConfig;
 } | {
     id: number;
@@ -74,6 +85,7 @@ export interface ResultadoCompressaoTransfer {
     codec?: 'cld1' | CodecV3Nome;
     modoV3?: ModoV3;
     nivelZstd?: 3 | 19;
+    dictId?: number;
     checksumVerificado?: boolean;
     sha256: string;
     sha256Restaurado: string;
@@ -93,6 +105,7 @@ export interface ResultadoDescompressaoTransfer {
     codec?: 'cld1' | CodecV3Nome;
     modoV3?: ModoV3;
     nivelZstd?: 3 | 19;
+    dictId?: number;
     checksumVerificado?: boolean;
     sha256: string;
     tempoDescompressaoMs: number;
@@ -139,6 +152,7 @@ export interface ResultadoWidget {
     codec?: 'cld1' | CodecV3Nome;
     modoV3?: ModoV3;
     nivelZstd?: 3 | 19;
+    dictId?: number;
     checksumVerificado?: boolean;
     sha256: string;
     sha256Restaurado: string;
@@ -159,6 +173,7 @@ export interface ResultadoDescompressaoWidget {
     codec?: 'cld1' | CodecV3Nome;
     modoV3?: ModoV3;
     nivelZstd?: 3 | 19;
+    dictId?: number;
     checksumVerificado?: boolean;
     sha256: string;
     tempoDescompressaoMs: number;
@@ -175,10 +190,14 @@ export interface CompressorWidgetProps {
     mostrarGzip?: boolean;
     /** Modo/motor inicial (padrão: `'v3-rapido'` — zstd nível 3 via Rust/WASM). */
     modoPadrao?: MotorCodecWidget;
+    /** Política inicial de dicionário de nicho para v3 (padrão: `'auto'` — corte ≤ 64 KiB). */
+    dicionarioPadrao?: ModoDicionarioWidget;
     /** URL mesma-origem opcional para `motor_poc_bg.wasm` (arquivo irmão). */
     wasmUrl?: string;
     /** URL mesma-origem opcional para `motor_poc.js` (target `web` / ESM). */
     wasmGlueUrl?: string;
+    /** URL mesma-origem opcional para `niche-v1.dict` (`dictId = 1`). */
+    dictUrl?: string;
     onResultado?: (resultado: ResultadoWidget) => void;
     className?: string;
 }

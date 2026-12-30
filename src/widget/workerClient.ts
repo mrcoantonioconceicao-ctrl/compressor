@@ -178,20 +178,26 @@ export class CodecWorkerClient {
     bytes: Uint8Array,
     compararGzip: boolean,
     onProgress?: (fase: WorkerProgressPhase) => void,
-    options?: { motor?: MotorCodecWidget; wasmConfig?: WasmWorkerConfig }
+    options?: {
+      motor?: MotorCodecWidget;
+      dictMode?: 'auto' | 'ligado' | 'desligado';
+      wasmConfig?: WasmWorkerConfig;
+    }
   ): Promise<ResultadoCompressaoTransfer> {
     const id = this.nextId++;
     const buffer = copyToTransferBuffer(bytes);
-    const request: WorkerRequest = options?.motor || options?.wasmConfig
-      ? {
-          id,
-          tipo: 'comprimir',
-          buffer,
-          compararGzip,
-          ...(options.motor ? { motor: options.motor } : {}),
-          ...(options.wasmConfig ? { wasmConfig: options.wasmConfig } : {}),
-        }
-      : { id, tipo: 'comprimir', buffer, compararGzip };
+    const request: WorkerRequest =
+      options?.motor || options?.dictMode || options?.wasmConfig
+        ? {
+            id,
+            tipo: 'comprimir',
+            buffer,
+            compararGzip,
+            ...(options.motor ? { motor: options.motor } : {}),
+            ...(options.dictMode ? { dictMode: options.dictMode } : {}),
+            ...(options.wasmConfig ? { wasmConfig: options.wasmConfig } : {}),
+          }
+        : { id, tipo: 'comprimir', buffer, compararGzip };
     const response = await this.send(request, [buffer], onProgress);
     if (response.tipo !== 'resultado-comprimir') {
       throw new WidgetWorkerError(

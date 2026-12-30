@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   CLD1_V3_CODEC_ZSTD,
   CLD1_V3_DICIONARIO_NICHO_ID,
+  CLD1_V3_DICT_CUTOFF_BYTES,
+  CLD1_V3_DICT_DEFAULT_POLICY,
   CLD1_V3_DICT_ID_SEM_DICIONARIO,
   CLD1_V3_FOOTER_BYTES,
   CLD1_V3_HEADER_BYTES,
@@ -27,6 +29,7 @@ import {
   registrarDicionarioZstdV3,
   registrarMotorZstdV3,
   removerDicionarioZstdV3,
+  resolverDictIdV3,
   sha256Hex,
   verificar,
   verificarV3,
@@ -459,5 +462,118 @@ describe('Contêiner CLD1 v3 (layout, limites e API de dois modos)', () => {
     const decNoDict = await descomprimirV3(encNoDict.bytes, { motor: baseStub });
     expect(decNoDict.dictId).toBe(0);
     expect(bytesEqual(decNoDict.bytes, sample)).toBe(true);
+  });
+
+  test('F3-03: padrão do dicionário respeita corte de 64 KiB e opção explícita vence nos dois sentidos', async () => {
+    expect(CLD1_V3_DICT_CUTOFF_BYTES).toBe(64 * 1024);
+    expect(CLD1_V3_DICT_DEFAULT_POLICY).toBe('auto-cutoff');
+
+    // Helper puro cobre fronteira exata e precedência
+    expect(resolverDictIdV3(0)).toBe(0);
+    expect(resolverDictIdV3(1024)).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(resolverDictIdV3(CLD1_V3_DICT_CUTOFF_BYTES)).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(resolverDictIdV3(CLD1_V3_DICT_CUTOFF_BYTES + 1)).toBe(0);
+    expect(resolverDictIdV3(1024, { usarDicionario: false })).toBe(0);
+    expect(resolverDictIdV3(1024, { dictId: 0 })).toBe(0);
+    expect(resolverDictIdV3(CLD1_V3_DICT_CUTOFF_BYTES + 1, { usarDicionario: true })).toBe(
+      CLD1_V3_DICIONARIO_NICHO_ID
+    );
+    expect(resolverDictIdV3(CLD1_V3_DICT_CUTOFF_BYTES + 1, { dictId: 7 })).toBe(7);
+
+    // Stub reversível para validar roteamento e bytes 16..19 do cabeçalho v3 (NÃO é zstd real).
+    const baseStub = createContainerStubEngine();
+    const calls: string[] = [];
+    const dictStub: ZstdEngine = {
+      compress: (b, n) => {
+        calls.push('sem-dict');
+        return baseStub.compress(b, n);
+      },
+      decompress: (p) => baseStub.decompress(p),
+      compressWithDict: (b, _n, dict) => {
+        calls.push('com-dict');
+        const out = new Uint8Array(b.byteLength + 2);
+        out[0] = 0xd2;
+        out[1] = dict[0] ^ 0x33;
+        out.set(b, 2);
+        return out;
+      },
+      decompressWithDict: (p, dict) => {
+        if (p.byteLength < 2 || p[0] !== 0xd2 || p[1] !== (dict[0] ^ 0x33)) {
+          throw new Error('dicionário incorreto para payload');
+        }
+        return p.subarray(2).slice();
+      },
+    };
+
+    const fakeDictBytes = new Uint8Array([0x11, 0x22, 0x33, 0x44]);
+    registrarDicionarioZstdV3({
+      id: CLD1_V3_DICIONARIO_NICHO_ID,
+      bytes: fakeDictBytes,
+      nome: 'stub-corte',
+    });
+
+    const small = new Uint8Array(4096).fill(0x41);
+    const exactBoundary = new Uint8Array(CLD1_V3_DICT_CUTOFF_BYTES).fill(0x42);
+    const large = new Uint8Array(CLD1_V3_DICT_CUTOFF_BYTES + 1).fill(0x43);
+
+    // 1. Pequeno (4 KiB) e fronteira exata (64 KiB) → dicionário ligado por padrão (dictId=1)
+    const encSmallDefault = await comprimirV3(small, { modo: 'rapido', motor: dictStub });
+    expect(encSmallDefault.dictId).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(encSmallDefault.bytes[16]).toBe(1);
+
+    const encBoundaryDefault = await comprimirV3(exactBoundary, { modo: 'rapido', motor: dictStub });
+    expect(encBoundaryDefault.dictId).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(encBoundaryDefault.bytes[16]).toBe(1);
+
+    // 2. Grande (64 KiB + 1 B) → dicionário desligado por padrão (dictId=0)
+    const encLargeDefault = await comprimirV3(large, { modo: 'rapido', motor: dictStub });
+    expect(encLargeDefault.dictId).toBe(0);
+    expect(encLargeDefault.bytes[16]).toBe(0);
+
+    // 3. Opção explícita vence nos dois sentidos
+    const encSmallForcedOff = await comprimirV3(small, {
+      modo: 'forte',
+      motor: dictStub,
+      usarDicionario: false,
+    });
+    expect(encSmallForcedOff.dictId).toBe(0);
+    expect(encSmallForcedOff.bytes[16]).toBe(0);
+
+    const encLargeForcedOn = await comprimirV3(large, {
+      modo: 'forte',
+      motor: dictStub,
+      usarDicionario: true,
+    });
+    expect(encLargeForcedOn.dictId).toBe(CLD1_V3_DICIONARIO_NICHO_ID);
+    expect(encLargeForcedOn.bytes[16]).toBe(1);
+
+    // dictId explícito 0 também vence o corte em arquivo pequeno
+    const encSmallExplicitZero = await comprimirV3(small, {
+      modo: 'rapido',
+      motor: dictStub,
+      dictId: 0,
+    });
+    expect(encSmallExplicitZero.dictId).toBe(0);
+
+    expect(calls).toEqual([
+      'com-dict',
+      'com-dict',
+      'sem-dict',
+      'sem-dict',
+      'com-dict',
+      'sem-dict',
+    ]);
+
+    // Round-trip de leitura identifica dictId direto do cabeçalho
+    expect(bytesEqual((await descomprimirV3(encSmallDefault.bytes, { motor: dictStub })).bytes, small)).toBe(true);
+    expect(bytesEqual((await descomprimirV3(encLargeDefault.bytes, { motor: dictStub })).bytes, large)).toBe(true);
+    expect(bytesEqual((await descomprimirV3(encLargeForcedOn.bytes, { motor: dictStub })).bytes, large)).toBe(true);
+
+    // Sem dicionário registrado, forçar usarDicionario: true falha explicitamente
+    removerDicionarioZstdV3();
+    await expectAsyncSecurityError(
+      () => comprimirV3(large, { modo: 'rapido', motor: dictStub, usarDicionario: true }),
+      'MISSING_DICTIONARY'
+    );
   });
 });

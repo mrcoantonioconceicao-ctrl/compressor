@@ -39,6 +39,9 @@ jobs:
       - name: Verificar sincronismo da biblioteca npm
         run: npm run check:lib
 
+      - name: Verificar artefatos wasm/ (permite pending-build antes do job wasm)
+        run: node scripts/check-wasm.mjs --allow-pending
+
       - name: Gerar build de produção
         run: npm run build
 
@@ -86,14 +89,29 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang llvm
           command -v wasm-pack >/dev/null || curl -sSfL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
 
-      - name: Compilar motor Rust/WASM (nodejs e no-modules)
+      - name: Compilar motor Rust/WASM (nodejs e web/ESM)
         run: npm run build:wasm
 
-      - name: Provar F1-01 (benchmark com --require-wasm sem contorno)
+      - name: Treinar dicionário determinístico de nicho (seed fixa, zero dados reais)
+        run: npm run train:dict
+
+      - name: Sincronizar artefatos em wasm/ e atualizar manifest.json
+        run: npm run sync:wasm
+
+      - name: Validar wasm/ em modo estrito (SHA-256 e sincronismo com pkg-web/)
+        run: npm run check:wasm
+
+      - name: Provar F1-01 (benchmark Fase 0 com --require-wasm sem contorno)
         run: node scripts/benchmark-rust-wasm.mjs --require-wasm
 
-      - name: Executar testes unitários com WASM real (T-14 e T-15)
-        run: npx vitest run src/core/cld1v3.wasm.test.mjs
+      - name: Medir ganho do dicionário (corpus pequeno + grandes, --require-artifacts)
+        run: npm run benchmark:dict -- --require-artifacts
+
+      - name: Executar benchmark público v2 completo (--require-wasm)
+        run: node scripts/benchmark.mjs --require-wasm
+
+      - name: Executar testes unitários com WASM e dicionário reais (T-14, T-15 e T-19)
+        run: npx vitest run src/core/cld1v3.wasm.test.mjs src/core/cld1v3.dict.wasm.test.mjs
 
       - name: Instalar Chromium (Playwright)
         run: npx playwright install --with-deps chromium

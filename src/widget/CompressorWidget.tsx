@@ -4,11 +4,13 @@ import type { CodecMode } from '../core/cld1';
 import { downloadBytes, formatTokenPreview } from '../utils/format';
 import { getWidgetCopy } from './i18n';
 import {
+  DEFAULT_DICT_MODE_WIDGET,
   DEFAULT_LIMITE_BYTES,
   DEFAULT_MOTOR_WIDGET,
   normalizarLimiteBytes,
   type CompressorWidgetProps,
   type IdiomaWidget,
+  type ModoDicionarioWidget,
   type MotorCodecWidget,
   type ResultadoDescompressaoWidget,
   type ResultadoWidget,
@@ -94,8 +96,10 @@ export function CompressorWidget({
   limiteBytes = DEFAULT_LIMITE_BYTES,
   mostrarGzip = true,
   modoPadrao = DEFAULT_MOTOR_WIDGET,
+  dicionarioPadrao = DEFAULT_DICT_MODE_WIDGET,
   wasmUrl,
   wasmGlueUrl,
+  dictUrl,
   onResultado,
   className,
 }: CompressorWidgetProps) {
@@ -105,9 +109,11 @@ export function CompressorWidget({
     [limiteBytes]
   );
   const inputId = useId();
+  const dictSelectId = useId();
   const statusRegionId = useId();
 
   const [motor, setMotor] = useState<MotorCodecWidget>(modoPadrao);
+  const [dictMode, setDictMode] = useState<ModoDicionarioWidget>(dicionarioPadrao);
   const [inputText, setInputText] = useState<string>('');
   const [sourceName, setSourceName] = useState<string>(copy.origemTextoColado);
   const [uploadedBytes, setUploadedBytes] = useState<Uint8Array | null>(null);
@@ -131,9 +137,10 @@ export function CompressorWidget({
     return {
       wasmUrl,
       wasmGlueUrl,
+      dictUrl,
       hostOrigin,
     };
-  }, [wasmUrl, wasmGlueUrl]);
+  }, [wasmUrl, wasmGlueUrl, dictUrl]);
 
   const workerFactory = useContext(WorkerFactoryContext);
   const clientRef = useRef<CodecWorkerClient | null>(null);
@@ -230,7 +237,11 @@ export function CompressorWidget({
         bytesToCompress,
         mostrarGzip,
         (nextPhase) => setPhase(nextPhase),
-        { motor, wasmConfig }
+        {
+          motor,
+          ...(motor !== 'cld1-v2' ? { dictMode } : {}),
+          wasmConfig,
+        }
       );
 
       const compressedBytes = new Uint8Array(payload.buffer);
@@ -266,6 +277,7 @@ export function CompressorWidget({
         codec: payload.codec,
         modoV3: payload.modoV3,
         nivelZstd: payload.nivelZstd,
+        dictId: payload.dictId,
         checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         sha256Restaurado: payload.sha256Restaurado,
@@ -326,6 +338,7 @@ export function CompressorWidget({
         codec: payload.codec,
         modoV3: payload.modoV3,
         nivelZstd: payload.nivelZstd,
+        dictId: payload.dictId,
         checksumVerificado: payload.checksumVerificado,
         sha256: payload.sha256,
         tempoDescompressaoMs: payload.tempoDescompressaoMs,
@@ -527,12 +540,13 @@ export function CompressorWidget({
     versao?: 1 | 2 | 3;
     modoV3?: 'rapido' | 'forte';
     nivelZstd?: 3 | 19;
+    dictId?: number;
     checksumVerificado?: boolean;
   }): string => {
     if (info.versao === 3) {
       const m = info.modoV3 === 'forte' ? 'forte' : 'rapido';
       const nivel = info.nivelZstd ?? (m === 'forte' ? 19 : 3);
-      return copy.notaChecksumV3(m, nivel);
+      return copy.notaChecksumV3(m, nivel, info.dictId);
     }
     if (info.checksumVerificado === false || info.versao === 1) {
       return copy.notaChecksumV1;
@@ -695,6 +709,25 @@ export function CompressorWidget({
           </div>
         </div>
         <p className="clw-mode-hint">{copy.motorHints[motor]}</p>
+        {motor !== 'cld1-v2' && (
+          <div className="clw-dict-row">
+            <label htmlFor={dictSelectId} className="clw-dict-label">
+              {copy.dictLabel}
+            </label>
+            <select
+              id={dictSelectId}
+              className="clw-dict-select"
+              value={dictMode}
+              onChange={(e) => setDictMode(e.target.value as ModoDicionarioWidget)}
+              disabled={status === 'processando'}
+            >
+              <option value="auto">{copy.dictOpcoes.auto}</option>
+              <option value="ligado">{copy.dictOpcoes.ligado}</option>
+              <option value="desligado">{copy.dictOpcoes.desligado}</option>
+            </select>
+            <span className="clw-mode-hint">{copy.dictHints[dictMode]}</span>
+          </div>
+        )}
       </div>
 
       <div className="clw-actions">
@@ -1131,6 +1164,12 @@ export function CompressorWidget({
                   <div>
                     <span className="clw-stat-label">{copy.v3RodapeSha256}</span>
                     <span className="clw-stat-value">32 B</span>
+                  </div>
+                  <div>
+                    <span className="clw-stat-label">{copy.v3DictIdLabel}</span>
+                    <span className="clw-stat-value">
+                      {result.dictId && result.dictId > 0 ? String(result.dictId) : copy.v3DictSemUso}
+                    </span>
                   </div>
                 </div>
                 <p className="clw-note">{copy.v3SemDicionarioNota}</p>

@@ -3,7 +3,9 @@
   "status": "ready",
   "target": "web",
   "dictId": 1,
-  "dictDefaultEnabled": false,
+  "dictDefaultEnabled": "auto-cutoff",
+  "dictPolicy": "auto-cutoff",
+  "dictCutoffBytes": 65536,
   "dictCriterionGainPct": 5,
   "files": {
     "motor_poc_bg.wasm": {

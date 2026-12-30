@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import {
+  CLD1_V3_DICIONARIO_NICHO_ID,
   CLD1_V3_FOOTER_BYTES,
   CLD1_V3_HEADER_BYTES,
   CodecSecurityError,
@@ -12,6 +13,8 @@ import {
   descomprimir,
   descomprimirV3,
   isCljsonV3Format,
+  obterDicionarioZstdV3,
+  registrarDicionarioZstdV3,
   registrarMotorZstdV3,
   sha256Hex,
   supportsGzipStream,
@@ -24,6 +27,7 @@ import {
   type ZstdEngine,
 } from '../core';
 import type {
+  ModoDicionarioWidget,
   MotorCodecWidget,
   WasmWorkerConfig,
   WorkerRequest,
@@ -49,6 +53,8 @@ const textDecoderStrict = new TextDecoder('utf-8', { fatal: true });
 
 let cachedWasmKey: string | null = null;
 let cachedWasmEngine: ZstdEngine | null = null;
+let cachedDictKey: string | null = null;
+let cachedDictMissingKey: string | null = null;
 
 function toTransferableBuffer(bytes: Uint8Array): ArrayBuffer {
   if (
@@ -261,6 +267,64 @@ async function ensureWasmEngine(config?: WasmWorkerConfig): Promise<ZstdEngine> 
   return engine;
 }
 
+async function ensureNicheDictionary(
+  config: WasmWorkerConfig | undefined,
+  required: boolean
+): Promise<boolean> {
+  const rawDictUrl = config?.dictUrl ?? '/wasm/niche-v1.dict';
+  const dictUrl = assertSameOriginUrl(rawDictUrl, config?.hostOrigin);
+
+  if (cachedDictKey === dictUrl && obterDicionarioZstdV3(CLD1_V3_DICIONARIO_NICHO_ID)) {
+    return true;
+  }
+  if (!required && cachedDictMissingKey === dictUrl) {
+    return false;
+  }
+
+  try {
+    const response = await fetch(dictUrl, { credentials: 'omit' });
+    if (!response.ok) {
+      if (required) {
+        throw new CodecSecurityError(
+          'MISSING_DICTIONARY',
+          `Dicionário de nicho não encontrado em ${dictUrl} (HTTP ${response.status}). Gere com "npm run train:dict && npm run sync:wasm" ou selecione o modo sem dicionário.`
+        );
+      }
+      cachedDictMissingKey = dictUrl;
+      return false;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0) {
+      if (required) {
+        throw new CodecSecurityError(
+          'MISSING_DICTIONARY',
+          `Dicionário de nicho vazio em ${dictUrl}.`
+        );
+      }
+      cachedDictMissingKey = dictUrl;
+      return false;
+    }
+    registrarDicionarioZstdV3({
+      id: CLD1_V3_DICIONARIO_NICHO_ID,
+      bytes,
+      nome: 'niche-v1',
+    });
+    cachedDictKey = dictUrl;
+    cachedDictMissingKey = null;
+    return true;
+  } catch (err) {
+    if (err instanceof CodecSecurityError) throw err;
+    if (required) {
+      throw new CodecSecurityError(
+        'MISSING_DICTIONARY',
+        `Falha ao carregar o dicionário de nicho (${dictUrl}): ${err instanceof Error ? err.message : 'erro de leitura'}.`
+      );
+    }
+    cachedDictMissingKey = dictUrl;
+    return false;
+  }
+}
+
 async function computeGzipComparison(
   inputBytes: Uint8Array,
   shaOriginal: string
@@ -319,8 +383,32 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const wasmEngine = await ensureWasmEngine(req.wasmConfig);
 
         const modoV3: ModoV3 = motor === 'v3-forte' ? 'forte' : 'rapido';
+        const dictMode: ModoDicionarioWidget = req.dictMode ?? 'auto';
+        const hasDictSupport = typeof wasmEngine.compressWithDict === 'function';
+        let usarDicionario: boolean | undefined = undefined;
+
+        if (dictMode === 'desligado') {
+          usarDicionario = false;
+        } else if (dictMode === 'ligado') {
+          if (!hasDictSupport) {
+            throw new CodecSecurityError(
+              'UNSUPPORTED_DICT_ID',
+              'O motor WASM carregado não expõe compressão com dicionário (comprimir_com_dicionario).'
+            );
+          }
+          await ensureNicheDictionary(req.wasmConfig, true);
+          usarDicionario = true;
+        } else if (hasDictSupport) {
+          // auto: carrega o dicionário mesma-origem se disponível e aplica corte de 64 KiB
+          await ensureNicheDictionary(req.wasmConfig, false);
+        }
+
         post({ id: req.id, tipo: 'progresso', fase: 'comprimindo' });
-        const res = await comprimirV3(input, { modo: modoV3, motor: wasmEngine });
+        const res = await comprimirV3(input, {
+          modo: modoV3,
+          motor: wasmEngine,
+          ...(usarDicionario !== undefined ? { usarDicionario } : {}),
+        });
 
         const transfer: Transferable[] = [];
         const compressedBuffer = toTransferableBuffer(res.bytes);
@@ -387,6 +475,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
               codec: 'zstd',
               modoV3: res.modo,
               nivelZstd: res.nivelZstd,
+              dictId: res.dictId,
               checksumVerificado: true,
               sha256: res.sha256,
               sha256Restaurado: res.sha256Restaurado,
@@ -469,6 +558,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       if (isCljsonV3Format(input)) {
         post({ id: req.id, tipo: 'progresso', fase: 'carregando-wasm' });
         const wasmEngine = await ensureWasmEngine(req.wasmConfig);
+        if (input.byteLength >= 20) {
+          const fileDictId =
+            (input[16] | (input[17] << 8) | (input[18] << 16) | (input[19] << 24)) >>> 0;
+          if (fileDictId === CLD1_V3_DICIONARIO_NICHO_ID && typeof wasmEngine.decompressWithDict === 'function') {
+            await ensureNicheDictionary(req.wasmConfig, false);
+          }
+        }
         post({ id: req.id, tipo: 'progresso', fase: 'descomprimindo' });
         const res = await descomprimirV3(input, { motor: wasmEngine });
         const contentInfo = inferContentMode(res.bytes);
@@ -488,6 +584,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
               codec: 'zstd',
               modoV3: res.modo,
               nivelZstd: res.nivelZstd,
+              dictId: res.dictId,
               checksumVerificado: true,
               sha256: res.sha256,
               tempoDescompressaoMs: res.tempoDescompressaoMs,
@@ -537,6 +634,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       if (isCljsonV3Format(input)) {
         post({ id: req.id, tipo: 'progresso', fase: 'carregando-wasm' });
         const wasmEngine = await ensureWasmEngine(req.wasmConfig);
+        if (input.byteLength >= 20) {
+          const fileDictId =
+            (input[16] | (input[17] << 8) | (input[18] << 16) | (input[19] << 24)) >>> 0;
+          if (fileDictId === CLD1_V3_DICIONARIO_NICHO_ID && typeof wasmEngine.decompressWithDict === 'function') {
+            await ensureNicheDictionary(req.wasmConfig, false);
+          }
+        }
         post({ id: req.id, tipo: 'progresso', fase: 'verificando' });
         const res = await verificarV3(input, { motor: wasmEngine });
         post({

@@ -26,6 +26,7 @@ export declare class CodecWorkerClient {
     private send;
     comprimir(bytes: Uint8Array, compararGzip: boolean, onProgress?: (fase: WorkerProgressPhase) => void, options?: {
         motor?: MotorCodecWidget;
+        dictMode?: 'auto' | 'ligado' | 'desligado';
         wasmConfig?: WasmWorkerConfig;
     }): Promise<ResultadoCompressaoTransfer>;
     descomprimir(bytes: Uint8Array, onProgress?: (fase: WorkerProgressPhase) => void, wasmConfig?: WasmWorkerConfig): Promise<ResultadoDescompressaoTransfer>;

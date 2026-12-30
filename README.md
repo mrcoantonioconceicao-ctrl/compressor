@@ -1,15 +1,16 @@
 # Compressor Lossless
 
-Widget universal de **compressão sem perda (*lossless*)** que executa **100% no navegador** (Web Worker dedicado; ou em Node.js/Bun no núcleo puro), sem rede, sem API keys e sem telemetria. Oferece o motor **Rust/WASM (`zstd`)** no contêiner auditável **`CLD1` v3** em dois modos (**`v3 rápido` / `zstd-3`** padrão e **`v3 forte` / `zstd-19`**), mantendo o **`CLD1` v2** puro TypeScript como modo inspecionável (e leitura retroativa de `v1`/`v2`/`v3`).
+Widget universal de **compressão sem perda (*lossless*)** que executa **100% no navegador** (Web Worker dedicado; ou em Node.js/Bun no núcleo puro), sem rede, sem API keys e sem telemetria. Oferece o motor **Rust/WASM (`zstd`)** no contêiner auditável **`CLD1` v3** em dois modos (**`v3 rápido` / `zstd-3`** padrão e **`v3 forte` / `zstd-19`**), com **dicionário de nicho (`dictId = 1`) automático somente para entradas `≤ 64 KiB`**, mantendo o **`CLD1` v2** puro TypeScript como modo inspecionável (e leitura retroativa de `v1`/`v2`/`v3`).
 
 ## Limites honestos
 
-- **Nenhum modo vence taxa e velocidade ao mesmo tempo:** no benchmark Rust/WASM (Fase 0 auditada), só **`zstd-19`** (`v3 forte`) bateu `gzip-6` em taxa (`39,37x` / `22,06x` / `82,28x`) e só **`zstd-1/3`** (`v3 rápido`) bateu `46x–184x` a velocidade do `CLD1 v2`. Veja [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md) e [`docs/benchmark.md`](docs/benchmark.md).
+- **Nenhum modo vence taxa e velocidade ao mesmo tempo:** `v3 rápido` (`zstd-3`) prioriza latência interativa (taxa inferior ao `gzip-6`); `v3 forte` (`zstd-19`) vence em taxa nos corpora grandes, mas é bem mais lento. Veja [`docs/benchmark.md`](docs/benchmark.md) e [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md).
+- **Dicionário de nicho ajuda arquivo pequeno e atrapalha arquivo grande:** na política padrão **`auto-cutoff` (`≤ 64 KiB` / `65.536 B`)**, entradas pequenas usam `dictId = 1` (quando `niche-v1.dict` está disponível/registrado) e entradas `> 64 KiB` usam `dictId = 0`. A opção explícita do usuário sempre vence o padrão nos dois sentidos. Treino e avaliação usam o mesmo gerador sintético (seeds disjuntas) — em dados reais o ganho tende a ser menor.
 - **Arquivos já comprimidos não encolhem** (JPEG, PNG, MP4, MP3, ZIP, gzip) e podem crescer pelo overhead de cabeçalho e rodapé (`+32 B` em `CLD1` v2; `+52 B` fixos em `CLD1` v3).
 - **`CLD1` v1 legado não tem checksum embutido** (`checksumVerificado: false`); arquivos `v2` e `v3` trazem rodapé SHA-256 de 32 bytes verificado automaticamente.
 - **Não promete vencer `zstd`/`LZ4` nativos fora do navegador.**
-- **Estratégia `.wasm` (sem rede externa):** o bundle embed não embute o `.wasm` (`719.654 B` cru na Fase 0) em base64 para não inflar o JS em ~959 KB. Ele carrega o arquivo irmão mesma-origem `wasm/motor_poc_bg.wasm` (ou `wasmUrl`/`wasmGlueUrl` mesma-origem) dentro do Web Worker. Se o `.wasm` não estiver servido ou a CSP bloquear WebAssembly, **não há fallback silencioso**: a UI exibe erro orientado com botão para alternar manualmente para **`CLD1` v2**.
-- **Requisitos de CSP:** além de `worker-src 'self' blob:;` (Worker via Blob URL), o modo WASM exige `script-src 'self' 'wasm-unsafe-eval';` e `connect-src 'self';`. Sem `'wasm-unsafe-eval'`, o widget continua funcional no modo `CLD1` v2.
+- **Estratégia `.wasm` e dicionário (sem rede externa):** o bundle embed não embute `.wasm` nem `.dict` em base64. Eles são servidos como arquivos irmãos mesma-origem em `wasm/` (`motor_poc_bg.wasm`, `motor_poc.js` target `web`/ESM e `niche-v1.dict`). Se o `.wasm` faltar ou a CSP bloquear WebAssembly, **não há fallback silencioso**: a UI exibe erro orientado com botão para alternar manualmente para **`CLD1` v2**.
+- **Requisitos de CSP:** além de `worker-src 'self' blob:;`, o modo WASM exige `script-src 'self' 'wasm-unsafe-eval';` e `connect-src 'self';`. Sem `'wasm-unsafe-eval'`, o widget continua funcional no modo `CLD1` v2.
 - **Pacote npm preparado, mas ainda não publicado** (`"private": true` e `repository.url` com placeholder).
 
 ## Como usar
@@ -21,7 +22,7 @@ import { CompressorWidget, type ResultadoWidget } from './src/widget';
 
 export function MinhaPagina() {
   const handleResultado = (res: ResultadoWidget) => {
-    console.log(res.versao, res.modoV3, res.tamanhoComprimido, res.sha256, res.roundTripOk);
+    console.log(res.versao, res.modoV3, res.dictId, res.tamanhoComprimido, res.sha256, res.roundTripOk);
   };
 
   return (
@@ -29,8 +30,10 @@ export function MinhaPagina() {
       tema="auto"                  // 'claro' | 'escuro' | 'auto'
       idioma="pt-BR"               // 'pt-BR' | 'en'
       modoPadrao="v3-rapido"       // 'v3-rapido' (padrão) | 'v3-forte' | 'cld1-v2'
+      dicionarioPadrao="auto"      // 'auto' (≤ 64 KiB, padrão) | 'ligado' | 'desligado'
       wasmUrl="/wasm/motor_poc_bg.wasm"
       wasmGlueUrl="/wasm/motor_poc.js"
+      dictUrl="/wasm/niche-v1.dict"
       limiteBytes={8 * 1024 * 1024} // padrão: 8 MiB
       mostrarGzip={true}
       onResultado={handleResultado}
@@ -49,11 +52,13 @@ export function MinhaPagina() {
     tema: 'auto',
     idioma: 'pt-BR',
     modoPadrao: 'v3-rapido',
+    dicionarioPadrao: 'auto',
     wasmUrl: '/wasm/motor_poc_bg.wasm',
     wasmGlueUrl: '/wasm/motor_poc.js',
+    dictUrl: '/wasm/niche-v1.dict',
     limiteBytes: 8 * 1024 * 1024,
     mostrarGzip: true,
-    onResultado: (r) => console.log(r.versao, r.tamanhoOriginal, r.tamanhoComprimido, r.sha256),
+    onResultado: (r) => console.log(r.versao, r.dictId, r.tamanhoOriginal, r.tamanhoComprimido, r.sha256),
   });
 </script>
 ```
@@ -66,40 +71,45 @@ import { comprimir, descomprimir, verificar, comprimirV3, descomprimirV3, verifi
 // CLD1 v2 (TypeScript puro, inspecionável, sem WASM)
 const r2 = await comprimir(JSON.stringify([{ status: 'ativo' }, { status: 'ativo' }]), { compararGzip: true });
 
-// CLD1 v3 (exige motor zstd WASM registrado ou passado em `opcoes.motor`, sem fallback silencioso)
+// CLD1 v3 (exige motor zstd WASM registrado/passado em `opcoes.motor`, sem fallback silencioso).
+// Com dicionário id=1 registrado: ≤ 64 KiB usa dictId=1 por padrão; > 64 KiB usa dictId=0.
+// Opção explícita (`usarDicionario: true|false` ou `dictId`) sempre vence o corte.
 // const r3 = await comprimirV3(dados, { modo: 'rapido', motor });
 ```
 
-## Benchmark resumido
+## Benchmark v2 resumido
 
-Reproduza localmente (sem rede e sem dependências extras):
+Reproduza localmente com um único comando (sem rede e sem dependências extras):
 
 ```bash
 npm ci && npm run benchmark
+# Com artefatos WASM e dicionário reais obrigatórios:
+npm run build:wasm && npm run train:dict && npm run sync:wasm && node scripts/benchmark.mjs --require-wasm
 ```
 
-Corpora sintéticos determinísticos (seed `20261228`, `Node v22.24.0`, `linux 4.19.0-gvisor x64`):
+Corpora sintéticos determinísticos (seed `20261228`, pequeno `20280189`; `Node v22.24.0`, `linux 4.19.0-gvisor x64`):
 
-| Corpus | Original (B) | CLD1 v2 | gzip-6 (`node:zlib`) |
-| --- | ---: | ---: | ---: |
-| `json-licitacoes` | 2.500.451 | 256.862 B (`9,73x` / 89,7%) | 100.118 B (`24,98x` / 96,0%) |
-| `logs-ndjson` | 2.500.246 | 475.945 B (`5,25x` / 81,0%) | 153.434 B (`16,30x` / 93,9%) |
-| `texto-markdown` | 1.000.583 | 30.550 B (`32,75x` / 96,9%) | 18.445 B (`54,25x` / 98,2%) |
+| Corpus | Original (B) | CLD1 v2 | gzip-6 (`node:zlib`) | zstd (`node:zlib`) | v3 WASM / +dict |
+| --- | ---: | ---: | ---: | ---: | :---: |
+| `json-licitacoes` | 2.500.451 | 256.862 B (`9,73x` / 89,7%) | 100.118 B (`24,98x` / 96,0%) | 106.235 B (`23,54x` / 95,8%) | PENDENTE* |
+| `logs-ndjson` | 2.500.246 | 475.945 B (`5,25x` / 81,0%) | 153.434 B (`16,30x` / 93,9%) | 186.908 B (`13,38x` / 92,5%) | PENDENTE* |
+| `texto-markdown` | 1.000.583 | 30.550 B (`32,75x` / 96,9%) | 18.445 B (`54,25x` / 98,2%) | 25.316 B (`39,52x` / 97,5%) | PENDENTE* |
+| `pequeno-40-arqs` | 219.076 | 92.321 B (`2,37x` / 57,9%) | 42.789 B (`5,12x` / 80,5%) | 45.005 B (`4,87x` / 79,5%) | PENDENTE* |
 
-Resultados completos de `CLD1 v2`, `gzip-6/9` e `zstd` nativo em [`docs/benchmark.md`](docs/benchmark.md). Números da Fase 0 Rust/WASM (`zstd-1/3/19` em `.wasm`) em [`docs/fase0-rust-wasm.md`](docs/fase0-rust-wasm.md).
+*\*Linhas `v3 rápido/forte (WASM)` e `+dict` pendentes neste contêiner por ausência de Rust/clang/zstd e binários em `wasm/`. Tabela integral (incluindo `gzip-9`, ms e MB/s de enc/dec) e leitura honesta em [`docs/benchmark.md`](docs/benchmark.md).*
 
-## Tamanhos medidos dos artefatos (Fase 3 — antes dos binários `wasm/` pendentes)
+## Tamanhos medidos dos artefatos (Fase 4 — antes dos binários `wasm/` pendentes)
 
-- **`dist-embed/compressor-widget.js`**: `316.933 B` (`309,50 KB` | gzip: `94.021 B` / `91,82 KB`), Worker embutido: `39.145 chars`.
-- **`dist-lib/`**: `index.js` `39.295 B` (gzip `11.085 B`), `index.cjs` `31.731 B`, `react.js` `92.553 B`, `embed.js` `113.733 B`, `styles.css` `17.951 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
-- **Tarball (`npm pack --dry-run`, com `wasm/manifest.json` apenas):** `231.406 B` compactado / `836.689 B` descompactado (`37` arquivos).
-- **Artefatos binários em `wasm/`:** `.wasm` (`719.654 B` cru na Fase 0), `motor_poc.js` (target `web`/ESM) e `niche-v1.dict` (`≤ 32 KiB`) **pendentes de build/treino** neste ambiente sem Rust/clang/zstd — veja [`docs/dicionario-e-artefatos.md`](docs/dicionario-e-artefatos.md).
+- **`dist-embed/compressor-widget.js`**: `322.279 B` (`314,73 KB` | gzip: `95.416 B` / `93,18 KB`), Worker embutido: `41.690 chars`.
+- **`dist-lib/`**: `index.js` `39.883 B` (gzip `11.299 B`), `index.cjs` `32.231 B`, `react.js` `97.880 B`, `embed.js` `119.909 B`, `styles.css` `18.634 B` — tabela completa em [`docs/arquitetura.md`](docs/arquitetura.md).
+- **Tarball (`npm pack --dry-run`, com `wasm/manifest.json` apenas):** `239.786 B` compactado / `868.929 B` descompactado (`37` arquivos).
+- **Artefatos binários em `wasm/`:** `motor_poc_bg.wasm`, `motor_poc.js` (target `web`/ESM) e `niche-v1.dict` (`≤ 32 KiB`) **pendentes de build/treino** neste ambiente sem Rust/clang/zstd — veja [`docs/dicionario-e-artefatos.md`](docs/dicionario-e-artefatos.md).
 
 ## Documentação detalhada
 
 - [Formato binário `CLD1` (`.cljson`) — v1, v2 e v3](docs/formato-cld1.md) — cabeçalho, dicionário, opcodes, rodapé SHA-256, especificação byte a byte do v3 e compatibilidade.
-- [Dicionário de nicho e artefatos binários (`wasm/`)](docs/dicionario-e-artefatos.md) — `dictId = 1`, critério de 5%, distribuição no tarball npm, `check:wasm`, `T-19`/`T-20`/`T-21` e comandos de geração/medição.
+- [Dicionário de nicho e artefatos binários (`wasm/`)](docs/dicionario-e-artefatos.md) — `dictId = 1`, corte `≤ 64 KiB` (`F3-03`), distribuição no tarball npm, `check:wasm`, `T-19`/`T-20`/`T-21` e comandos de geração/medição.
 - [Fase 0 — PoC Rust + WASM (zstd)](docs/fase0-rust-wasm.md) — crate, números auditados, `.wasm` e correções F0-01/F0-02/F0-03.
-- [Benchmark completo (reproduzível)](docs/benchmark.md) — ambiente, corpora sintéticos, SHA-256, `gzip-9`, `zstd`, tempos e leitura honesta.
+- [Benchmark público v2 (reproduzível)](docs/benchmark.md) — ambiente, corpora sintéticos, SHA-256, `gzip-6/9`, `zstd` nativo, MB/s e leitura honesta.
 - [Segurança, privacidade e CSP](docs/seguranca.md) — limites do codec, `wasm-unsafe-eval`, `worker-src 'self' blob:`, nota do `npm run dev` (I-01) e `metadata.json` (I-02).
-- [Arquitetura e camadas](docs/arquitetura.md) — 4 camadas, estrutura de pastas, contrato da API pública (incluindo v3), tamanhos de `dist-embed/` e `dist-lib/`, scripts e publicação manual futura.
+- [Arquitetura e camadas](docs/arquitetura.md) — 4 camadas, estrutura de pastas, contrato da API pública (incluindo v3 e corte do dicionário), tamanhos de `dist-embed/` e `dist-lib/`, scripts e publicação manual futura.

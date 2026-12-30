@@ -669,4 +669,69 @@ describe('<CompressorWidget />', () => {
     const req2 = w.lastRequest();
     expect(req2?.tipo === 'comprimir' && req2.motor).toBe('cld1-v2');
   });
+
+  test('F3-03: seletor de dicionário v3 usa Automático (≤ 64 KiB) por padrão, envia dictMode ao Worker e exibe dictId', async () => {
+    render(<CompressorWidget idioma="pt-BR" />);
+
+    const select = screen.getByLabelText('Dicionário de nicho (dictId = 1)') as HTMLSelectElement;
+    expect(select.value).toBe('auto');
+
+    fireEvent.change(select, { target: { value: 'ligado' } });
+    expect(select.value).toBe('ligado');
+
+    fireEvent.change(screen.getByLabelText('Texto ou JSON para comprimir'), {
+      target: { value: '{"orgao":"MINISTERIO DA FAZENDA"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+
+    const w = createdWorkers[0];
+    const req = w.lastRequest();
+    expect(req?.tipo).toBe('comprimir');
+    if (req?.tipo === 'comprimir') {
+      expect(req.dictMode).toBe('ligado');
+    }
+
+    act(() => {
+      w.emitMessage(
+        makeCompressResponse(req!.id, {
+          versao: 3,
+          codec: 'zstd',
+          modoV3: 'rapido',
+          nivelZstd: 3,
+          dictId: 1,
+          checksumVerificado: true,
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/dictId=1/)).toBeTruthy();
+    });
+
+    fireEvent.change(select, { target: { value: 'desligado' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Comprimir e verificar' }));
+    const req2 = w.lastRequest();
+    expect(req2?.tipo === 'comprimir' && req2.dictMode).toBe('desligado');
+
+    act(() => {
+      w.emitMessage(
+        makeCompressResponse(req2!.id, {
+          versao: 3,
+          codec: 'zstd',
+          modoV3: 'rapido',
+          nivelZstd: 3,
+          dictId: 0,
+          checksumVerificado: true,
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/sem dicionário/)).toBeTruthy();
+    });
+
+    // No modo CLD1 v2 o seletor de dicionário v3 é ocultado
+    fireEvent.click(screen.getByRole('radio', { name: 'CLD1 v2' }));
+    expect(screen.queryByLabelText('Dicionário de nicho (dictId = 1)')).toBeNull();
+  });
 });

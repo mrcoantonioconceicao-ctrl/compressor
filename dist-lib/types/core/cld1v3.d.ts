@@ -24,6 +24,33 @@ export declare const CLD1_V3_MODO_PADRAO: ModoV3;
 export declare const CLD1_V3_DICT_ID_SEM_DICIONARIO = 0;
 export declare const CLD1_V3_DICIONARIO_NICHO_ID = 1;
 export declare const CLD1_V3_GANHO_MINIMO_PADRAO_PCT = 5;
+/**
+ * Corte de tamanho padrão para uso automático do dicionário de nicho (`dictId = 1`).
+ *
+ * Evidência auditada (Fase 3): em arquivos pequenos (1–10 KB), o dicionário gerou
+ * +179,99% no zstd-3 (4,87x → 13,63x) e +276,34% no zstd-19 (5,25x → 19,75x);
+ * nos corpora grandes (1–2,5 MB), o dicionário degradou a taxa (−5% a −13% no nível 19).
+ * Com corte em 64 KiB (2× o tamanho do dicionário de 32 KiB), arquivos pequenos usam
+ * o dicionário por padrão quando disponível/registrado, e arquivos maiores saem com
+ * `dictId = 0`. Opção explícita (`dictId` ou `usarDicionario`) sempre vence o padrão.
+ */
+export declare const CLD1_V3_DICT_CUTOFF_BYTES: number;
+export declare const CLD1_V3_DICT_DEFAULT_POLICY: 'auto-cutoff';
+/**
+ * Resolve o `dictId` efetivo aplicando a precedência:
+ * 1. `opcoes.dictId` explícito (sempre vence — inclusive `0` em arquivo pequeno ou `> 0` em grande).
+ * 2. `opcoes.usarDicionario === false` → `0`.
+ * 3. `opcoes.usarDicionario === true` → `dictIdPadrao` (padrão `1`).
+ * 4. Padrão automático por corte: se `tamanhoOriginalBytes > 0 && tamanhoOriginalBytes <= corteBytes`
+ *    e `dicionarioDisponivel` for `true`, retorna `dictIdPadrao`; caso contrário, `0`.
+ */
+export declare function resolverDictIdV3(tamanhoOriginalBytes: number, opcoes?: {
+    dictId?: number;
+    usarDicionario?: boolean;
+    corteBytes?: number;
+    dictIdPadrao?: number;
+    dicionarioDisponivel?: boolean;
+}): number;
 export interface ZstdEngine {
     compress(bytes: Uint8Array, nivel: number): Uint8Array;
     decompress(bytes: Uint8Array): Uint8Array;
@@ -39,9 +66,13 @@ export interface DicionarioZstdV3 {
 export interface OpcoesCompressaoV3 {
     modo?: ModoV3;
     motor?: ZstdEngine;
-    /** ID numérico do dicionário (0 ou omitido = sem dicionário). */
+    /** ID numérico do dicionário explícito (`0` força sem dicionário; `> 0` força esse ID). */
     dictId?: number;
-    /** Dicionário zstd explícito (usado junto com `dictId > 0`). */
+    /** Força dicionário de nicho (`true`) ou desliga (`false`), vencendo o corte automático. */
+    usarDicionario?: boolean;
+    /** Sobrescreve o corte de tamanho em bytes (padrão: `CLD1_V3_DICT_CUTOFF_BYTES` = 64 KiB). */
+    corteDicionarioBytes?: number;
+    /** Dicionário zstd explícito (usado junto com `dictId > 0`, `usarDicionario: true` ou corte automático). */
     dicionario?: Uint8Array;
 }
 export interface OpcoesDescompressaoV3 {
